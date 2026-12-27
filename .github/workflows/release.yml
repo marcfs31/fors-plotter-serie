@@ -4,8 +4,24 @@ on:
     tags: ['v*.*.*']
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+      - name: Create a draft with the notes from the changelog
+        run: |
+          awk -v v="## [${TAG#v}]" 'index($0, "## [") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release view "$TAG" || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md
   build:
+    needs: draft
     strategy:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
@@ -21,10 +37,11 @@ jobs:
       - run: npm run dist
       - name: Attach to the release
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" || gh release create "$TAG" --draft --generate-notes || gh release view "$TAG"
           shopt -s nullglob
           gh release upload "$TAG" dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --draft=false
