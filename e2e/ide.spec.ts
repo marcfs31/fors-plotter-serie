@@ -51,7 +51,7 @@ async function mainWindow(): Promise<Page | null> {
 }
 
 async function openPlotter(ide: Page): Promise<FrameLocator> {
-  await ide.locator('#theia-statusBar').getByText('Fors Plotter').click({ timeout: process.env['CI'] ? 180_000 : 30_000 })
+  await ide.locator('#theia-statusBar').getByText('Fors Plotter', { exact: true }).click({ timeout: process.env['CI'] ? 180_000 : 30_000 })
   // The IDE shows an extension's page in a frame inside a frame.
   return ide.frameLocator('iframe.webview').frameLocator('iframe')
 }
