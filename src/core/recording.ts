@@ -1,4 +1,5 @@
 import { ABSENT, GAP, LineParser, LineSplitter, type Field } from './parser'
+import { sourceLabel } from '../shared/api'
 import { DataStore } from './store'
 
 export const TIME_COLUMN = 'time_s'
@@ -9,10 +10,23 @@ function csvCell(text: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
+/** Signal names, told apart by source and number where they repeat. */
+export function columnNames(store: DataStore): string[] {
+  const several = store.sources.size > 1
+  const used = new Set<string>()
+  return store.series.map((s) => {
+    const base = several && s.source ? `${s.name} (${sourceLabel(s.source)})` : s.name
+    let name = base
+    for (let n = 2; used.has(name); n++) name = `${base} ${n}`
+    used.add(name)
+    return name
+  })
+}
+
 /** One row per sample. Empty = not sent in this row, `nan` = no valid value. */
 export function toCsv(store: DataStore, range?: [number, number]): string {
   const [from, to] = range ?? [0, store.length]
-  const out = [[TIME_COLUMN, ...store.series.map((s) => csvCell(s.name))].join(',')]
+  const out = [[TIME_COLUMN, ...columnNames(store).map(csvCell)].join(',')]
   for (let row = from; row < to; row++) {
     const cells = [store.x(row, 'time').toFixed(4)]
     for (const s of store.series) {

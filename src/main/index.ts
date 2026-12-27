@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
-import { isSourceConfig } from '../shared/api'
+import { type AppError, isSourceConfig, sourceId } from '../shared/api'
 import { isLanguage, type Language, MESSAGES, pickLanguage } from '../shared/i18n'
 import { findPortUser } from './portUsers'
 import { Session } from './session'
@@ -12,18 +12,37 @@ const MAX_RECORDING_BYTES = 200 * 1024 * 1024
 let window: BrowserWindow | null = null
 let language: Language = 'en'
 
-const emit = (channel: string, payload: unknown): void => {
-  if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
+const emit = (channel: string, ...payload: unknown[]): void => {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, ...payload)
 }
 
-const session = new Session(
-  createOpener(),
-  {
-    onStatus: (s) => emit('status', s),
-    onData: (c) => emit('data', c)
-  },
-  findPortUser
-)
+const sessions = new Map<string, Session>()
+
+function sessionFor(id: string): Session {
+  let session = sessions.get(id)
+  if (!session) {
+    session = new Session(
+      createOpener(),
+      {
+        onStatus: (s) => emit('status', id, s),
+        onData: (c) => emit('data', id, c)
+      },
+      findPortUser
+    )
+    sessions.set(id, session)
+  }
+  return session
+}
+
+async function disconnect(id: string): Promise<void> {
+  const session = sessions.get(id)
+  sessions.delete(id)
+  await session?.disconnect()
+}
+
+function disconnectAll(): void {
+  for (const id of sessions.keys()) void disconnect(id)
+}
 
 function createWindow(): void {
   window = new BrowserWindow({
@@ -46,8 +65,10 @@ function createWindow(): void {
   window.once('ready-to-show', () => window?.show())
   window.on('closed', () => {
     window = null
-    void session.disconnect()
+    disconnectAll()
   })
+  // A fresh page knows nothing of sources opened before it.
+  window.webContents.on('did-start-loading', disconnectAll)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (e) => e.preventDefault())
 
@@ -114,19 +135,21 @@ function buildMenu(): void {
 }
 
 ipcMain.handle('listPorts', () => listPorts())
-ipcMain.handle('connect', (_e, config: unknown) => {
-  if (!isSourceConfig(config)) throw new Error('Invalid source')
-  return session.connect(config)
+ipcMain.handle('connect', (_e, id: unknown, config: unknown) => {
+  if (!isSourceConfig(config) || id !== sourceId(config)) throw new Error('Invalid source')
+  return sessionFor(id).connect(config)
 })
-ipcMain.handle('disconnect', () => session.disconnect())
-ipcMain.handle('release', () => session.release())
-ipcMain.handle('resume', () => session.resume())
+ipcMain.handle('disconnect', (_e, id: string) => disconnect(id))
+ipcMain.handle('release', (_e, id: string) => sessions.get(id)?.release())
+ipcMain.handle('resume', (_e, id: string) => sessions.get(id)?.resume())
 ipcMain.handle('setLanguage', (_e, choice: unknown) => {
   if (!isLanguage(choice) || choice === language) return
   language = choice
   buildMenu()
 })
-ipcMain.handle('send', (_e, text: unknown) => session.send(String(text)))
+ipcMain.handle('send', (_e, id: string, text: unknown): Promise<AppError | null> | AppError =>
+  sessions.get(id)?.send(String(text)) ?? { code: 'notConnected' }
+)
 
 ipcMain.handle('openRecording', async () => {
   if (!window) return null

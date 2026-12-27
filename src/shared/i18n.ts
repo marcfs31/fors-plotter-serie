@@ -13,6 +13,43 @@ export function pickLanguage(preferred: readonly string[]): Language {
 }
 
 const en = {
+  // Several sources and calculated signals
+  sources: 'Sources',
+  addSource: 'Add source',
+  alreadyOpen: 'This source is already open',
+  connecting: 'Connecting…',
+  speedOf: (name: string) => `Speed of ${name}`,
+  disconnectFrom: (name: string) => `Disconnect ${name}`,
+  allSources: 'All sources',
+  sendTo: 'Send to',
+  filterSource: 'Lines from',
+  signal: 'Signal',
+  secondSignal: 'Second signal',
+  addCalculation: 'Add calculated signal',
+  calculation: 'Calculation',
+  overSamples: 'Over how many samples',
+  multiplyBy: 'Multiply by',
+  thenAdd: 'Then add',
+  operation: 'Operation',
+  name: 'Name',
+  addSignal: 'Add signal',
+  cancel: 'Cancel',
+  removeSignal: (name: string) => `Remove ${name}`,
+  removed: (name: string) => `${name} removed.`,
+  waitingForInput: 'Waiting for its signal',
+  calculationKind: {
+    average: 'Moving average',
+    median: 'Moving median',
+    rate: 'Change per second',
+    scale: 'Scale and offset',
+    combine: 'Two signals'
+  },
+  calculationName: {
+    average: (s: string, n: string) => `Average of ${s} (${n})`,
+    median: (s: string, n: string) => `Median of ${s} (${n})`,
+    rate: (s: string) => `Change of ${s} per second`
+  },
+
   // Source
   source: 'Source',
   serialPort: 'Serial port',
@@ -204,6 +241,42 @@ const en = {
 export type Messages = typeof en
 
 const es: Messages = {
+  sources: 'Fuentes',
+  addSource: 'Añade la fuente',
+  alreadyOpen: 'Esta fuente ya está abierta',
+  connecting: 'Conectando…',
+  speedOf: (name) => `Velocidad de ${name}`,
+  disconnectFrom: (name) => `Desconecta ${name}`,
+  allSources: 'Todas las fuentes',
+  sendTo: 'Destino',
+  filterSource: 'Líneas de',
+  signal: 'Señal',
+  secondSignal: 'Segunda señal',
+  addCalculation: 'Añade una señal calculada',
+  calculation: 'Cálculo',
+  overSamples: 'Número de muestras',
+  multiplyBy: 'Multiplica por',
+  thenAdd: 'Después suma',
+  operation: 'Operación',
+  name: 'Nombre',
+  addSignal: 'Añade la señal',
+  cancel: 'Cancela',
+  removeSignal: (name) => `Elimina ${name}`,
+  removed: (name) => `${name}: señal eliminada.`,
+  waitingForInput: 'Esperando su señal',
+  calculationKind: {
+    average: 'Media móvil',
+    median: 'Mediana móvil',
+    rate: 'Cambio por segundo',
+    scale: 'Escala y desplazamiento',
+    combine: 'Dos señales'
+  },
+  calculationName: {
+    average: (s, n) => `Media de ${s} (${n})`,
+    median: (s, n) => `Mediana de ${s} (${n})`,
+    rate: (s) => `Cambio de ${s} por segundo`
+  },
+
   source: 'Fuente',
   serialPort: 'Puerto serie',
   network: 'Red',
@@ -382,6 +455,42 @@ const es: Messages = {
 }
 
 const ca: Messages = {
+  sources: 'Fonts',
+  addSource: 'Afegeix la font',
+  alreadyOpen: 'Aquesta font ja és oberta',
+  connecting: 'Connectant…',
+  speedOf: (name) => `Velocitat de ${name}`,
+  disconnectFrom: (name) => `Desconnecta ${name}`,
+  allSources: 'Totes les fonts',
+  sendTo: 'Destinació',
+  filterSource: 'Línies de',
+  signal: 'Senyal',
+  secondSignal: 'Segon senyal',
+  addCalculation: 'Afegeix un senyal calculat',
+  calculation: 'Càlcul',
+  overSamples: 'Nombre de mostres',
+  multiplyBy: 'Multiplica per',
+  thenAdd: 'Després suma',
+  operation: 'Operació',
+  name: 'Nom',
+  addSignal: 'Afegeix el senyal',
+  cancel: 'Cancel·la',
+  removeSignal: (name) => `Elimina ${name}`,
+  removed: (name) => `${name}: senyal eliminat.`,
+  waitingForInput: 'Esperant el seu senyal',
+  calculationKind: {
+    average: 'Mitjana mòbil',
+    median: 'Mediana mòbil',
+    rate: 'Canvi per segon',
+    scale: 'Escala i desplaçament',
+    combine: 'Dos senyals'
+  },
+  calculationName: {
+    average: (s, n) => `Mitjana de ${s} (${n})`,
+    median: (s, n) => `Mediana de ${s} (${n})`,
+    rate: (s) => `Canvi de ${s} per segon`
+  },
+
   source: 'Font',
   serialPort: 'Port sèrie',
   network: 'Xarxa',

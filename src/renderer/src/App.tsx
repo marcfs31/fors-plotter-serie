@@ -1,17 +1,20 @@
-import { CircleAlert, FileChartLine, LoaderCircle, Pause, Unplug } from 'lucide-react'
+import { FileChartLine } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { type Calculation, isCalculation, withDependents } from '../../core/calculations'
 import { Engine } from '../../core/engine'
 import { toCsv } from '../../core/recording'
-import type { AppError, SourceConfig, Status } from '../../shared/api'
+import { type SeriesInfo, seriesKey } from '../../core/store'
+import { type AppError, type SourceConfig, sourceLabel } from '../../shared/api'
 import { describeError, isLanguage, type Language, pickLanguage } from '../../shared/i18n'
 import lockup from '../assets/fors_lockup_white.svg'
 import { ChartArea, type ChartHandle } from './ChartArea'
-import { textsFor, TextsContext, useTexts } from './i18n'
+import { signalLabel, textsFor, TextsContext, useTexts } from './i18n'
 import { Monitor } from './Monitor'
 import { useSetting } from './settings'
 import { SignalGrid } from './SignalGrid'
 import { SignalList } from './SignalList'
 import { SourceBar } from './SourceBar'
+import { SourceStrip } from './SourceStrip'
 import { Splitter } from './Splitter'
 import { useTheme, type ThemeChoice } from './theme'
 import { Toolbar } from './Toolbar'
@@ -21,7 +24,6 @@ const PANEL_MS = 100
 /** Long recordings make statistics slower, so they refresh less. */
 const PANEL_MS_LONG = 500
 const LONG_ROWS = 200_000
-const QUIET_MS = 3000
 
 interface Toast {
   text: string
@@ -47,12 +49,14 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
   const { t, format } = useTexts()
   const [engine] = useState(() => new Engine())
   const [, redraw] = useReducer((n: number) => n + 1, 0)
-  const [status, setStatus] = useState<Status>({ state: 'idle' })
-  const [quiet, setQuiet] = useState(false)
-  const [source, setSource] = useState<SourceConfig | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  const [storedCalculations, setCalculations] = useSetting<unknown[]>('calculations', [])
+  const calculations = useMemo<Calculation[]>(
+    () => (Array.isArray(storedCalculations) ? storedCalculations.filter(isCalculation) : []),
+    [storedCalculations]
+  )
   const [sourceType, setSourceType] = useSetting<SourceConfig['type']>('source', 'serial')
   const [themeChoice, setThemeChoice] = useSetting<ThemeChoice>('theme', 'system')
   const [split, setSplit] = useSetting('split', false)
@@ -66,16 +70,16 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
   const chart = useRef<ChartHandle | null>(null)
 
   useEffect(() => {
-    const offStatus = window.fors.onStatus((s) => {
-      engine.setStatus(s)
-      setStatus(s)
+    const offStatus = window.fors.onStatus((id, status) => {
+      engine.setStatus(id, status)
+      redraw()
     })
-    const offData = window.fors.onData((chunks) => engine.receive(chunks))
+    const offData = window.fors.onData((id, chunks) => engine.receive(id, chunks))
     let seen = -1
     let last = 0
     const timer = setInterval(() => {
       const now = Date.now()
-      const live = engine.status.state === 'connected'
+      const live = engine.connected.length > 0
       if (seen === engine.version && !live) return
       if (engine.store.length > LONG_ROWS && now - last < PANEL_MS_LONG) return
       seen = engine.version
@@ -89,27 +93,24 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
     }
   }, [engine])
 
+  const connected = engine.connected
+  const live = connected.length > 0
+  const names = [...engine.sources.keys()].map(sourceLabel).join(', ')
   useEffect(() => {
-    if (status.state !== 'connected') return
-    const timer = setTimeout(() => setQuiet(true), QUIET_MS)
-    return () => {
-      clearTimeout(timer)
-      setQuiet(false)
-    }
-  }, [status.state])
-
-  useEffect(() => {
-    const name =
-      source?.type === 'serial' ? source.path : source?.type === 'tcp' ? `${source.host}:${source.port}` : source && t.demo
-    const suffix = status.state === 'connected' ? '' : ` (${t.disconnectedTitle})`
-    document.title = name ? `${name}${suffix} · Fors Plotter Serie` : 'Fors Plotter Serie'
-  }, [source, status.state, t])
+    const suffix = live ? '' : ` (${t.disconnectedTitle})`
+    document.title = names ? `${names}${suffix} · Fors Plotter Serie` : 'Fors Plotter Serie'
+  }, [names, live, t])
 
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(null), toast.undo ? 10_000 : 5000)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    engine.setCalculations(calculations)
+    redraw()
+  }, [engine, calculations])
 
   const undoClear = useCallback(() => {
     engine.undoClear()
@@ -137,9 +138,10 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
   }, [engine])
 
   const connect = (config: SourceConfig): void => {
-    if (engine.prepare(config)) setToast({ text: t.newRecording, undo: undoClear })
-    setSource(config)
-    void window.fors.connect(config)
+    const { id, replaced } = engine.connect(config)
+    if (replaced) setToast({ text: t.newRecording, undo: undoClear })
+    redraw()
+    void window.fors.connect(id, config)
   }
 
   const openFile = async (): Promise<void> => {
@@ -149,7 +151,7 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
       setToast({ text: describeError(t, file.error) })
       return
     }
-    await window.fors.disconnect()
+    await Promise.all([...engine.sources.keys()].map((id) => window.fors.disconnect(id)))
     const hadData = engine.store.length > 0
     if (!engine.load(file.name, file.text)) {
       setToast({ text: t.noValues(file.name) })
@@ -172,10 +174,23 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
     if (png) report(await window.fors.saveFile(`${stamp()}.png`, png))
   }
 
-  const send = async (text: string, ending: string): Promise<void> => {
-    const error = await window.fors.send(text + ending)
+  const removeCalculation = (id: string): void => {
+    const gone = withDependents(calculations, id)
+    const name = calculations.find((c) => c.id === id)?.name ?? ''
+    setCalculations(calculations.filter((c) => !gone.has(c.id)))
+    setToast({
+      text: t.removed(name),
+      undo: () => {
+        setCalculations(calculations)
+        setToast(null)
+      }
+    })
+  }
+
+  const send = async (source: string, text: string, ending: string): Promise<void> => {
+    const error = await window.fors.send(source, text + ending)
     if (error) setToast({ text: describeError(t, error) })
-    else engine.log('sent', text)
+    else engine.log('sent', text, Date.now(), source)
     redraw()
   }
 
@@ -184,9 +199,13 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
     return min < max ? [min, max] : null
   }, [yText])
 
-  const visible = engine.store.series.filter((s) => !hidden.has(s.name))
+  const several = engine.store.sources.size > 1
+  const labelOf = (s: SeriesInfo): string => signalLabel(t, s, several)
+  const visible = engine.store.series
+    .filter((s) => !hidden.has(seriesKey(s)))
+    .map((s) => ({ id: s.id, label: labelOf(s) }))
   const hasData = engine.store.length > 0 && engine.store.series.length > 0
-  const connected = status.state === 'connected'
+  const quiet = live && connected.every((s) => s.isQuiet())
 
   return (
     <div className="app">
@@ -196,30 +215,20 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
         <SourceBar
           type={sourceType}
           onType={setSourceType}
-          status={status}
+          open={new Set(engine.sources.keys())}
           onConnect={connect}
-          onDisconnect={() => void window.fors.disconnect()}
           onOpenFile={() => void openFile()}
         />
-        {connected && source?.type === 'serial' && (
-          <button
-            type="button"
-            title={t.freePortHint}
-            onClick={() => void window.fors.release()}
-          >
-            {t.freePort}
-          </button>
-        )}
         <span className="spacer" />
         <div className="rate" title={t.rateHint}>
-          <SignalGrid rate={connected ? engine.rate() : 0} />
+          <SignalGrid rate={engine.rate()} />
           <span className="figure" data-testid="rate">
-            {connected ? t.rate(format.count(engine.rate())) : t.notConnected}
+            {live ? t.rate(format.count(engine.rate())) : t.notConnected}
           </span>
         </div>
       </header>
 
-      <Notice status={status} />
+      <SourceStrip sources={[...engine.sources.values()]} onConnect={connect} />
 
       <Toolbar
         engine={engine}
@@ -265,7 +274,7 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
             ) : (
               <Empty
                 allHidden={hasData}
-                connected={connected}
+                connected={live}
                 quiet={quiet}
                 heard={engine.monitor.length > 0}
                 onDemo={() => {
@@ -278,7 +287,7 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
               {engine.recordingName && <span>{engine.recordingName}</span>}
               <span>{t.sampleCount(format.count(engine.store.received))}</span>
               {engine.store.dropped > 0 && <span>{t.showingLatest(format.count(engine.store.length))}</span>}
-              {engine.frozen && <span>{connected ? t.pausedRecording : t.zoomed}</span>}
+              {engine.frozen && <span>{live ? t.pausedRecording : t.zoomed}</span>}
               {hasData && <span className="tip">{t.tips}</span>}
             </footer>
           </div>
@@ -286,7 +295,7 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
             <>
               <Splitter label={t.resizeMonitor} axis="y" size={monitorHeight} min={96} max={480} onResize={setMonitorHeight} />
               <div className="dock" style={{ height: monitorHeight }}>
-                <Monitor lines={engine.monitor} connected={connected} onSend={(t, e) => void send(t, e)} />
+                <Monitor lines={engine.monitor} targets={connected.map((s) => s.id)} onSend={(s, t, e) => void send(s, t, e)} />
               </div>
             </>
           )}
@@ -298,9 +307,13 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
             hidden={hidden}
             cursor={cursor}
             theme={theme}
-            onToggle={(name) => {
+            calculations={calculations}
+            labelOf={labelOf}
+            onAddCalculation={(c) => setCalculations([...calculations, c])}
+            onRemoveCalculation={removeCalculation}
+            onToggle={(key) => {
               const next = new Set(hidden)
-              if (!next.delete(name)) next.add(name)
+              if (!next.delete(key)) next.add(key)
               setHidden(next)
             }}
           />
@@ -321,45 +334,6 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
       </div>
     </div>
   )
-}
-
-function Notice({ status }: { status: Status }) {
-  const { t } = useTexts()
-  switch (status.state) {
-    case 'error':
-      return (
-        <div className="notice fail" role="alert">
-          <CircleAlert aria-hidden />
-          <strong>{t.errorTitle}</strong> {describeError(t, status.error)}
-        </div>
-      )
-    case 'waiting':
-      return (
-        <div className="notice warn" role="status">
-          <Pause aria-hidden />
-          <strong>{t.waitingTitle(status.program)}</strong> {t.waitingText}
-        </div>
-      )
-    case 'reconnecting':
-      return (
-        <div className="notice warn" role="status">
-          <LoaderCircle aria-hidden className="spin" />
-          <strong>{t.lostTitle}</strong> {t.lostText}
-        </div>
-      )
-    case 'released':
-      return (
-        <div className="notice warn" role="status">
-          <Unplug aria-hidden />
-          <strong>{t.freedTitle}</strong> {t.freedText}
-          <button type="button" onClick={() => void window.fors.resume()}>
-            {t.reconnect}
-          </button>
-        </div>
-      )
-    default:
-      return null
-  }
 }
 
 interface EmptyProps {

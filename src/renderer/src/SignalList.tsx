@@ -1,7 +1,10 @@
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import type { Calculation } from '../../core/calculations'
 import type { Engine } from '../../core/engine'
-import { MAX_SERIES } from '../../core/store'
-import { signalName, useTexts } from './i18n'
+import { MAX_SERIES, type SeriesInfo, seriesKey } from '../../core/store'
+import { CalculationForm } from './CalculationForm'
+import { useTexts } from './i18n'
 import { seriesStyle, type Theme } from './theme'
 
 interface Props {
@@ -9,12 +12,20 @@ interface Props {
   hidden: ReadonlySet<string>
   cursor: number | null
   theme: Theme
-  onToggle(name: string): void
+  calculations: readonly Calculation[]
+  labelOf(s: SeriesInfo): string
+  onToggle(key: string): void
+  onAddCalculation(calculation: Calculation): void
+  onRemoveCalculation(id: string): void
 }
 
-export function SignalList({ engine, hidden, cursor, theme, onToggle }: Props) {
+export function SignalList(props: Props) {
+  const { engine, hidden, cursor, theme, calculations, labelOf, onToggle, onAddCalculation, onRemoveCalculation } = props
+  const [adding, setAdding] = useState(false)
   const { store, xMode } = engine
   const { t, format } = useTexts()
+  const active = new Set(store.series.map((s) => s.calculation?.id))
+  const waiting = store.series.length ? calculations.filter((c) => !active.has(c.id)) : []
   return (
     <aside className="signals" aria-label={t.signals}>
       <header>
@@ -29,9 +40,11 @@ export function SignalList({ engine, hidden, cursor, theme, onToggle }: Props) {
       </header>
       {store.series.length === 0 && <p className="hint">{t.signalsHint}</p>}
       <ul>
-        {store.series.map(({ id, name }) => {
-          const off = hidden.has(name)
-          const label = signalName(t, name)
+        {store.series.map((series) => {
+          const { id, calculation } = series
+          const key = seriesKey(series)
+          const off = hidden.has(key)
+          const label = labelOf(series)
           const { color, dash } = seriesStyle(id, theme)
           const s = off ? null : engine.stats(id)
           const value = cursor === null ? store.latest(id) : store.valueAt(id, cursor, xMode)
@@ -39,10 +52,10 @@ export function SignalList({ engine, hidden, cursor, theme, onToggle }: Props) {
             <li key={id} className={off ? 'off' : ''}>
               <button
                 type="button"
-                className="signal"
+                className={calculation ? 'signal calculated' : 'signal'}
                 aria-pressed={!off}
                 title={off ? t.showSignal(label) : t.hideSignal(label)}
-                onClick={() => onToggle(name)}
+                onClick={() => onToggle(key)}
               >
                 <svg className="key" viewBox="0 0 20 4" aria-hidden="true">
                   <line x1="0" x2="20" y1="2" y2="2" stroke={color} strokeWidth="3" strokeDasharray={dash.map((d) => d / 2).join(' ')} />
@@ -50,6 +63,16 @@ export function SignalList({ engine, hidden, cursor, theme, onToggle }: Props) {
                 <span className="name">{label}</span>
                 {off ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </button>
+              {calculation && (
+                <button
+                  type="button"
+                  className="remove"
+                  title={t.removeSignal(label)}
+                  onClick={() => onRemoveCalculation(calculation.id)}
+                >
+                  <X aria-label={t.removeSignal(label)} />
+                </button>
+              )}
               {s && (
                 <>
                   <div className="value">{format.value(value)}</div>
@@ -72,7 +95,40 @@ export function SignalList({ engine, hidden, cursor, theme, onToggle }: Props) {
             </li>
           )
         })}
+        {waiting.map((c) => (
+          <li key={c.id} className="off">
+            <span className="signal calculated">
+              <span className="name">{c.name}</span>
+            </span>
+            <button
+              type="button"
+              className="remove"
+              title={t.removeSignal(c.name)}
+              onClick={() => onRemoveCalculation(c.id)}
+            >
+              <X aria-label={t.removeSignal(c.name)} />
+            </button>
+            <span className="note">{t.waitingForInput}</span>
+          </li>
+        ))}
       </ul>
+      {store.series.length > 0 &&
+        (adding ? (
+          <CalculationForm
+            series={store.series}
+            labelOf={labelOf}
+            onCancel={() => setAdding(false)}
+            onAdd={(c) => {
+              onAddCalculation(c)
+              setAdding(false)
+            }}
+          />
+        ) : (
+          <button type="button" className="add" onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            {t.addCalculation}
+          </button>
+        ))}
       {store.refusedSeries > 0 && (
         <p className="hint">{t.tooManySignals(format.count(MAX_SERIES))}</p>
       )}

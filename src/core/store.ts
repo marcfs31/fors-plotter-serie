@@ -1,10 +1,31 @@
+import { type Calculation, createEvaluator, type Evaluator, inputsOf, refKey, type SignalRef } from './calculations'
 import { ABSENT, GAP, type Field } from './parser'
 
 export interface SeriesInfo {
   /** Stable for the life of the recording. Colour follows it. */
   id: number
   name: string
+  /** Where it was received from; empty for saved recordings and calculations. */
+  source: string
+  /** Set when the app works the values out itself. */
+  calculation?: Calculation
 }
+
+interface ActiveCalculation {
+  id: number
+  inputs: number[]
+  evaluate: Evaluator
+}
+
+/** Stands in for the values of a removed signal; writes to it are ignored. */
+const REMOVED = new Float64Array(0)
+
+/** Identifies a signal across recordings. */
+export function seriesRef(s: SeriesInfo): SignalRef {
+  return s.calculation ? { calculation: s.calculation.id } : { source: s.source, name: s.name }
+}
+
+export const seriesKey = (s: SeriesInfo): string => refKey(seriesRef(s))
 
 export interface Stats {
   last: number | null
@@ -18,12 +39,14 @@ export type XMode = 'time' | 'samples'
 const INITIAL_CAPACITY = 4096
 export const DEFAULT_MAX_ROWS = 1_000_000
 export const MAX_SERIES = 64
+/** A slow source next to a fast one can be this many rows behind. */
+const MAX_LOOK_BACK = 100_000
 
 export type PlotColumn = (number | null | undefined)[]
 
 /** Columnar recording. When full, the oldest tenth is dropped. */
 export class DataStore {
-  readonly series: SeriesInfo[] = []
+  series: SeriesInfo[] = []
   /** Rows dropped from the front, so sample numbers keep counting up. */
   dropped = 0
   /** Labels refused because the recording already has MAX_SERIES signals. */
@@ -34,28 +57,86 @@ export class DataStore {
 
   private capacity = INITIAL_CAPACITY
   private times = new Float64Array(INITIAL_CAPACITY)
-  private columns: Float64Array[] = []
-  private readonly byName = new Map<string, number>()
+  private columns: Float64Array<ArrayBuffer>[] = []
+  private readonly byKey = new Map<string, number>()
+  private calculations: readonly Calculation[] = []
+  private active: ActiveCalculation[] = []
   private readonly maxRows: number
 
   constructor(maxRows = DEFAULT_MAX_ROWS) {
     this.maxRows = maxRows
   }
 
-  append(time: number, fields: readonly Field[]): void {
+  append(time: number, fields: readonly Field[], source = ''): void {
     const row = this.newRow(time)
+    const known = this.series.length
     for (const [name, value] of fields) {
-      const column = this.columnFor(name)
+      const column = this.columnFor(source, name)
       if (column) column[row] = value
+    }
+    if (this.series.length > known) this.startCalculations(row)
+    this.calculate(row)
+  }
+
+  /** Breaks the lines of one source, for example where its board was unplugged. */
+  appendGap(time: number, source = ''): void {
+    const own = this.series.filter((s) => !s.calculation && s.source === source)
+    if (!own.length) return
+    this.gaps++
+    const row = this.newRow(time)
+    for (const s of own) this.columns[s.id]![row] = GAP
+    this.calculate(row)
+  }
+
+  /**
+   * Replaces the calculated signals. Those whose inputs exist are worked out for all the
+   * data; the rest start once their inputs arrive.
+   */
+  setCalculations(calculations: readonly Calculation[]): void {
+    const wanted = new Set(calculations)
+    for (const s of this.series) {
+      if (!s.calculation || wanted.has(s.calculation)) continue
+      this.columns[s.id] = REMOVED
+      this.byKey.delete(seriesKey(s))
+      this.active = this.active.filter((a) => a.id !== s.id)
+    }
+    this.series = this.series.filter((s) => !s.calculation || wanted.has(s.calculation))
+    this.calculations = calculations
+    this.startCalculations(this.length)
+  }
+
+  /** Starts every calculation whose inputs exist, filling in the rows before `end`. */
+  private startCalculations(end: number): void {
+    // One calculation can feed the next, in the order they were made.
+    for (const calculation of this.calculations) {
+      const key = refKey({ calculation: calculation.id })
+      if (this.byKey.has(key)) continue
+      const inputs = inputsOf(calculation).map((r) => this.byKey.get(refKey(r)))
+      if (!inputs.every((i) => i !== undefined)) continue
+      const id = this.addSeries(key, { name: calculation.name, source: '', calculation })
+      if (id === null) continue
+      const active = { id, inputs, evaluate: createEvaluator(calculation) }
+      this.active.push(active)
+      for (let row = 0; row < end; row++) this.evaluate(active, row)
     }
   }
 
-  /** Breaks every line, for example where the board was unplugged. */
-  appendGap(time: number): void {
-    if (!this.length) return
-    this.gaps++
-    const row = this.newRow(time)
-    for (const column of this.columns) column[row] = GAP
+  private calculate(row: number): void {
+    for (const a of this.active) this.evaluate(a, row)
+  }
+
+  private evaluate({ id, inputs, evaluate }: ActiveCalculation, row: number): void {
+    const [a, b] = inputs
+    this.columns[id]![row] = evaluate(
+      this.times[row]!,
+      this.columns[a!]![row]!,
+      b === undefined ? ABSENT : this.columns[b]![row]!
+    )
+  }
+
+  /** Sources that signals came from. */
+  get sources(): Set<string> {
+    return new Set(this.series.filter((s) => !s.calculation).map((s) => s.source))
   }
 
   /** Samples received, including those dropped since. */
@@ -75,7 +156,8 @@ export class DataStore {
   private makeRoom(): void {
     if (this.capacity < this.maxRows) {
       this.capacity = Math.min(this.capacity * 2, this.maxRows)
-      const grow = (old: Float64Array): Float64Array<ArrayBuffer> => {
+      const grow = (old: Float64Array<ArrayBuffer>): Float64Array<ArrayBuffer> => {
+        if (old === REMOVED) return old
         const next = new Float64Array(this.capacity)
         next.set(old)
         return next
@@ -91,19 +173,22 @@ export class DataStore {
     this.dropped += drop
   }
 
-  private columnFor(name: string): Float64Array | null {
-    const known = this.byName.get(name)
-    if (known !== undefined) return this.columns[known]!
+  private columnFor(source: string, name: string): Float64Array | null {
+    const key = refKey({ source, name })
+    const id = this.byKey.get(key) ?? this.addSeries(key, { name, source })
+    return id === null ? null : this.columns[id]!
+  }
+
+  private addSeries(key: string, info: Omit<SeriesInfo, 'id'>): number | null {
     if (this.series.length >= MAX_SERIES) {
       this.refusedSeries++
       return null
     }
-    const id = this.series.length
-    this.series.push({ id, name })
-    this.byName.set(name, id)
-    const column = new Float64Array(this.capacity).fill(ABSENT, 0, this.length)
-    this.columns.push(column)
-    return column
+    const id = this.columns.length
+    this.series = [...this.series, { id, ...info }]
+    this.byKey.set(key, id)
+    this.columns.push(new Float64Array(this.capacity).fill(ABSENT, 0, this.length))
+    return id
   }
 
   x(row: number, mode: XMode): number {
@@ -230,7 +315,7 @@ export class DataStore {
     const column = this.columns[id]!
     let row = this.lowerBound(x, mode)
     if (row >= this.length || this.x(row, mode) > x) row--
-    for (const stop = Math.max(0, row - 1000); row >= stop; row--) {
+    for (const stop = Math.max(0, row - MAX_LOOK_BACK); row >= stop; row--) {
       const v = column[row]!
       if (v === GAP) return null
       if (v === v) return v

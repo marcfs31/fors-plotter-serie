@@ -1,17 +1,21 @@
 import { useEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import type { Engine } from '../../core/engine'
-import type { SeriesInfo } from '../../core/store'
-import { signalName, useTexts } from './i18n'
+import { useTexts } from './i18n'
 import { CHART_INK, seriesStyle, type Theme } from './theme'
 
 export interface ChartHandle {
   toPng(): Promise<Uint8Array | null>
 }
 
+export interface ChartSeries {
+  id: number
+  label: string
+}
+
 interface Props {
   engine: Engine
-  series: SeriesInfo[]
+  series: ChartSeries[]
   theme: Theme
   split: boolean
   yRange: [number, number] | null
@@ -38,12 +42,13 @@ export function ChartArea(props: Props) {
     latest.current = props
   })
   const [yMin, yMax] = props.yRange ?? [null, null]
-  const seriesKey = series.map((s) => s.id).join()
+  const seriesKey = JSON.stringify(series.map((s) => [s.id, s.label]))
 
   useEffect(() => {
     const el = host.current
-    if (!el || !seriesKey) return
-    const ids = seriesKey.split(',').map(Number)
+    if (!el) return
+    const names = new Map(JSON.parse(seriesKey) as [number, string][])
+    const ids = [...names.keys()]
     const panels = split ? ids.map((id) => [id]) : [ids]
     const ink = CHART_INK[theme]
     const syncKey = 'fors'
@@ -53,7 +58,6 @@ export function ChartArea(props: Props) {
     tip.hidden = true
     let drawing = false
 
-    const names = new Map(latest.current.series.map((s) => [s.id, signalName(t, s.name)]))
     const makePanel = (panelIds: number[], last: boolean): { plot: uPlot; ids: number[] } => {
       const wrap = document.createElement('div')
       wrap.className = 'panel'
@@ -235,7 +239,7 @@ export function ChartArea(props: Props) {
     frame = requestAnimationFrame(draw)
 
     handleRef.current = {
-      toPng: () => renderPng(built, latest.current.series, names, theme)
+      toPng: () => renderPng(built, latest.current.series, theme)
     }
 
     return () => {
@@ -260,8 +264,7 @@ function autoRange(min: number | null, max: number | null): [number, number] {
 /** The chart as seen, with the signal names, which are otherwise in the side panel. */
 async function renderPng(
   built: { plot: uPlot }[],
-  series: SeriesInfo[],
-  names: ReadonlyMap<number, string>,
+  series: ChartSeries[],
   theme: Theme
 ): Promise<Uint8Array | null> {
   const ink = CHART_INK[theme]
@@ -276,11 +279,11 @@ async function renderPng(
   const pad = 16 * scale
   const rowHeight = 24 * scale
   ctx.font = font
-  const keys: { x: number; row: number; s: SeriesInfo }[] = []
+  const keys: { x: number; row: number; s: ChartSeries }[] = []
   let x = pad
   let row = 0
   for (const s of series) {
-    const w = ctx.measureText(names.get(s.id) ?? '').width + 44 * scale
+    const w = ctx.measureText(s.label).width + 44 * scale
     if (x + w > width - pad && x > pad) {
       x = pad
       row++
@@ -307,7 +310,7 @@ async function renderPng(
     ctx.lineTo(k.x + 20 * scale, y)
     ctx.stroke()
     ctx.fillStyle = ink.ink
-    ctx.fillText(names.get(k.s.id) ?? '', k.x + 28 * scale, y)
+    ctx.fillText(k.s.label, k.x + 28 * scale, y)
   }
   let top = legend
   for (const c of canvases) {

@@ -68,7 +68,7 @@ test('demo: plot, pause, zoom, split, save and reopen', async () => {
   await page.getByRole('button', { name: /Light/ }).click()
   await expect(page.locator('.panel')).toHaveCount(3)
 
-  await page.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByRole('button', { name: 'Disconnect Demo' }).click()
   const csv = join(dir, 'run.csv')
   await answerDialog('save', csv)
   await page.getByRole('button', { name: 'Save data as CSV' }).click()
@@ -108,7 +108,7 @@ test('network: reads, sends and reconnects', async () => {
   await page.getByLabel('Source', { exact: true }).selectOption('tcp')
   await page.getByLabel('Address').fill('127.0.0.1')
   await page.getByLabel('Network port').fill(String(port))
-  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(page.locator('.signals .value')).toHaveText('3.30')
   await expect(page.locator('.signals li')).toHaveCount(1)
 
@@ -121,9 +121,9 @@ test('network: reads, sends and reconnects', async () => {
   await expect.poll(() => sockets.length, { timeout: 5000 }).toBe(2)
   await expect(page.getByText('The board went away.')).toBeHidden()
 
-  await page.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByRole('button', { name: /^Disconnect/ }).click()
   server.close()
-  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('nothing is listening')
   sockets.forEach((s) => s.destroy())
 })
@@ -143,7 +143,7 @@ test.describe('serial', () => {
     path = output.trim()
     await page.getByLabel('Port', { exact: true }).selectOption('other')
     await page.getByLabel('Port path').fill(path)
-    await page.getByRole('button', { name: 'Connect' }).click()
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Free port' })).toBeVisible()
     await page.waitForTimeout(200)
   })
@@ -202,7 +202,7 @@ test.describe('serial', () => {
   })
 
   test('changes speed while connected, sends, frees the port', async () => {
-    await page.getByLabel('Speed').selectOption('115200')
+    await page.getByLabel(/^Speed of/).selectOption('115200')
     await expect(page.getByRole('button', { name: 'Free port' })).toBeVisible()
     await page.getByLabel('Message to the board').fill('hi')
     await page.getByLabel('Line ending').selectOption('crlf')
@@ -236,4 +236,66 @@ test('speaks English, Spanish and Catalan, and remembers the choice', async () =
   await page.reload()
   await expect(page.getByText('Connecta una placa per començar')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ca')
+})
+
+test('several sources with calculated signals', async () => {
+  const boards = await Promise.all(
+    [0, 1].map(async () => {
+      let socket: Socket | undefined
+      const server = createServer((s) => {
+        s.on('error', () => {})
+        socket = s
+      })
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+      const { port } = server.address() as { port: number }
+      return { server, port, send: (text: string) => socket!.write(text) }
+    })
+  )
+  const [a, b] = boards as [(typeof boards)[0], (typeof boards)[0]]
+  await page.getByLabel('Source', { exact: true }).selectOption('tcp')
+  await page.getByLabel('Address').fill('127.0.0.1')
+  await page.getByLabel('Network port').fill(String(a.port))
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Add source' })).toBeDisabled()
+  await page.getByLabel('Network port').fill(String(b.port))
+  await page.getByRole('button', { name: 'Add source' }).click()
+  await expect(page.locator('.sources li')).toHaveCount(2)
+  await expect(page.locator('.sources .dot')).toHaveCount(2)
+  // The first line just after connecting could be half a line, so it is not plotted.
+  await page.waitForTimeout(200)
+
+  const signals = page.locator('.signals li')
+  a.send('temp:10\ntemp:20\n')
+  await expect(signals).toHaveCount(1)
+  b.send('temp:5\n')
+  await expect(signals).toHaveCount(2)
+  await expect(signals.nth(1)).toContainText(`temp · 127.0.0.1:${b.port}`)
+
+  // An average also covers the data already there.
+  await page.getByRole('button', { name: 'Add calculated signal' }).click()
+  await page.getByLabel('Over how many samples').fill('2')
+  await page.getByRole('button', { name: 'Add signal' }).click()
+  await expect(signals.nth(2).locator('.value')).toHaveText('15')
+
+  // The difference between two boards.
+  await page.getByRole('button', { name: 'Add calculated signal' }).click()
+  await page.getByRole('combobox', { name: 'Calculation' }).selectOption('combine')
+  await page.getByLabel('Name', { exact: true }).fill('gap')
+  await page.getByRole('button', { name: 'Add signal' }).click()
+  await expect(signals.nth(3).locator('.value')).toHaveText('15')
+  b.send('temp:8\n')
+  await expect(signals.nth(3).locator('.value')).toHaveText('12')
+
+  await page.getByRole('button', { name: 'Remove gap' }).click()
+  await expect(signals).toHaveCount(3)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(signals).toHaveCount(4)
+
+  // One board leaving does not disturb the other.
+  await page.getByRole('button', { name: `Disconnect 127.0.0.1:${b.port}` }).click()
+  await expect(page.locator('.sources li')).toHaveCount(1)
+  a.send('temp:30\n')
+  await expect(signals.nth(0).locator('.value')).toHaveText('30')
+  await page.getByRole('button', { name: /^Disconnect/ }).click()
+  for (const { server } of boards) server.close()
 })

@@ -62,19 +62,38 @@ export interface Chunk {
 
 export interface ForsApi {
   listPorts(): Promise<PortEntry[]>
-  connect(config: SourceConfig): Promise<void>
-  disconnect(): Promise<void>
-  release(): Promise<void>
-  resume(): Promise<void>
+  /** Opens a source, or reopens it with other settings. `id` is sourceId(config). */
+  connect(id: string, config: SourceConfig): Promise<void>
+  disconnect(id: string): Promise<void>
+  release(id: string): Promise<void>
+  resume(id: string): Promise<void>
   /** Resolves to null when sent. */
-  send(text: string): Promise<AppError | null>
+  send(id: string, text: string): Promise<AppError | null>
   openRecording(): Promise<{ name: string; text: string } | { error: AppError } | null>
   /** Resolves to the saved file's name, or null when cancelled. */
   saveFile(name: string, data: string | Uint8Array): Promise<{ name: string } | { error: AppError } | null>
   /** Language of the menu and file dialogs. */
   setLanguage(language: Language): Promise<void>
-  onStatus(listener: (status: Status) => void): () => void
-  onData(listener: (chunks: Chunk[]) => void): () => void
+  onStatus(listener: (id: string, status: Status) => void): () => void
+  onData(listener: (id: string, chunks: Chunk[]) => void): () => void
+}
+
+/** The same place always has the same id, so it can't be opened twice. */
+export function sourceId(config: SourceConfig): string {
+  switch (config.type) {
+    case 'serial':
+      // macOS has two names for each port.
+      return config.path.replace(/^\/dev\/tty\./, '/dev/cu.')
+    case 'tcp':
+      return `${config.host}:${config.port}`
+    case 'demo':
+      return 'Demo'
+  }
+}
+
+/** Short name of a source for people. */
+export function sourceLabel(id: string): string {
+  return id.replace(/^\/dev\/(?:cu\.)?(?=.)/, '')
 }
 
 export function isSourceConfig(v: unknown): v is SourceConfig {

@@ -1,7 +1,7 @@
-import { Plug, RefreshCw, Unplug } from 'lucide-react'
+import { Plug, Plus, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { Messages } from '../../shared/i18n'
-import type { PortEntry, PortName, SourceConfig, Status } from '../../shared/api'
+import { type PortEntry, type PortName, type SourceConfig, sourceId, sourceLabel } from '../../shared/api'
 import { useTexts } from './i18n'
 import { useSetting } from './settings'
 
@@ -14,13 +14,13 @@ const OTHER = 'other'
 interface Props {
   type: SourceConfig['type']
   onType(type: SourceConfig['type']): void
-  status: Status
+  /** Ids of the sources already open. */
+  open: ReadonlySet<string>
   onConnect(config: SourceConfig): void
-  onDisconnect(): void
   onOpenFile(): void
 }
 
-export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpenFile }: Props) {
+export function SourceBar({ type, onType, open, onConnect, onOpenFile }: Props) {
   const { t } = useTexts()
   const [ports, setPorts] = useState<PortEntry[]>([])
   const [path, setPath] = useSetting('port', '')
@@ -28,25 +28,25 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
   const [baud, setBaud] = useSetting('baud', 9600)
   const [host, setHost] = useSetting('host', '')
   const [tcpPort, setTcpPort] = useSetting('tcpPort', 23)
-  const idle = status.state === 'idle' || status.state === 'error'
 
   const refresh = useCallback(async () => {
     setPorts(await window.fors.listPorts().catch(() => []))
   }, [])
 
   useEffect(() => {
-    if (!idle || type !== 'serial') return
+    if (type !== 'serial') return
     const first = setTimeout(() => void refresh(), 0)
     const timer = setInterval(() => void refresh(), 2000)
     return () => {
       clearTimeout(first)
       clearInterval(timer)
     }
-  }, [idle, type, refresh])
+  }, [type, refresh])
 
-  const known = path === OTHER || ports.some((p) => p.path === path)
+  const free = ports.filter((p) => !open.has(p.path))
+  const known = path === OTHER || free.some((p) => p.path === path)
   // Without a usable earlier choice, suggest the first thing that looks like a board.
-  const selected = known ? path : (ports.find((p) => p.likely)?.path ?? (idle ? '' : path))
+  const selected = known ? path : (free.find((p) => p.likely)?.path ?? '')
   const serialPath = selected === OTHER ? customPath.trim() : selected
 
   const config: SourceConfig | null =
@@ -60,19 +60,19 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
           ? { type, path: serialPath, baudRate: baud }
           : null
 
+  const taken = config !== null && open.has(sourceId(config))
+
   return (
     <form
       className="source"
       onSubmit={(e) => {
         e.preventDefault()
-        if (idle && config) onConnect(config)
-        else if (!idle) onDisconnect()
+        if (config && !taken) onConnect(config)
       }}
     >
       <select
         aria-label={t.source}
         value={type}
-        disabled={!idle}
         onChange={(e) => {
           if (e.target.value === 'file') onOpenFile()
           else onType(e.target.value as SourceConfig['type'])
@@ -90,18 +90,14 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
             aria-label={t.port}
             className="port"
             value={selected}
-            disabled={!idle}
             onChange={(e) => setPath(e.target.value)}
           >
-            {!selected && <option value="">{ports.length ? t.choosePort : t.noPorts}</option>}
-            {ports.map((p) => (
+            {!selected && <option value="">{free.length ? t.choosePort : t.noPorts}</option>}
+            {free.map((p) => (
               <option key={p.path} value={p.path}>
-                {p.name ? `${portName(t, p.name)} (${shortPath(p.path)})` : shortPath(p.path)}
+                {p.name ? `${portName(t, p.name)} (${sourceLabel(p.path)})` : sourceLabel(p.path)}
               </option>
             ))}
-            {selected && selected !== OTHER && !ports.some((p) => p.path === selected) && (
-              <option value={selected}>{shortPath(selected)}</option>
-            )}
             <option value={OTHER}>{t.otherPort}</option>
           </select>
           {selected === OTHER && (
@@ -109,22 +105,17 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
               aria-label={t.portPath}
               placeholder="/dev/cu.usbmodem101"
               value={customPath}
-              disabled={!idle}
               onChange={(e) => setCustomPath(e.target.value)}
             />
           )}
-          <button type="button" className="icon" title={t.refreshPorts} disabled={!idle} onClick={() => void refresh()}>
+          <button type="button" className="icon" title={t.refreshPorts} onClick={() => void refresh()}>
             <RefreshCw aria-label={t.refreshPorts} />
           </button>
           <select
             aria-label={t.speed}
             title={t.speedHint}
             value={baud}
-            onChange={(e) => {
-              const baudRate = Number(e.target.value)
-              setBaud(baudRate)
-              if (!idle && config?.type === 'serial') onConnect({ ...config, baudRate })
-            }}
+            onChange={(e) => setBaud(Number(e.target.value))}
           >
             {BAUD_RATES.map((b) => (
               <option key={b} value={b}>
@@ -140,7 +131,6 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
             aria-label={t.address}
             placeholder="192.168.1.50"
             value={host}
-            disabled={!idle}
             onChange={(e) => setHost(e.target.value)}
           />
           <input
@@ -149,14 +139,18 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
             min={1}
             max={65535}
             value={tcpPort || ''}
-            disabled={!idle}
             onChange={(e) => setTcpPort(e.target.valueAsNumber || 0)}
           />
         </>
       )}
-      <button type="submit" className={idle ? 'primary' : ''} disabled={idle && !config}>
-        {idle ? <Plug aria-hidden /> : <Unplug aria-hidden />}
-        {idle ? t.connect : t.disconnect}
+      <button
+        type="submit"
+        className={open.size ? '' : 'primary'}
+        disabled={!config || taken}
+        title={taken ? t.alreadyOpen : undefined}
+      >
+        {open.size ? <Plus aria-hidden /> : <Plug aria-hidden />}
+        {open.size ? t.addSource : t.connect}
       </button>
     </form>
   )
@@ -164,8 +158,4 @@ export function SourceBar({ type, onType, status, onConnect, onDisconnect, onOpe
 
 function portName(t: Messages, name: PortName): string {
   return name.kind === 'product' ? name.text : t[name.kind](name.text)
-}
-
-function shortPath(path: string): string {
-  return path.replace(/^\/dev\//, '')
 }

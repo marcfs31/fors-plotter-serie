@@ -186,23 +186,54 @@ input.short {
   fill: #6e8eff;
 }
 
-.notice {
+.sources {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
+  flex-wrap: wrap;
+  max-height: 168px;
+  overflow-y: auto;
+  list-style: none;
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
-.notice button {
-  margin-left: 8px;
+.sources li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 16px;
+  border-right: 1px solid var(--line);
 }
-.notice.warn .lucide,
-.notice.warn strong {
+.sources li.wide {
+  flex: 1 1 100%;
+  border-right: 0;
+}
+.sources .label {
+  font-weight: 650;
+}
+.sources .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--blue-text);
+}
+.sources .figure {
+  min-width: 88px;
+  color: var(--slate);
+}
+.sources select,
+.sources button {
+  height: 28px;
+}
+.sources button.icon {
+  border-color: transparent;
+  background: none;
+}
+.sources .warn > .lucide,
+.sources .warn strong {
   color: var(--warn);
 }
-.notice.fail .lucide,
-.notice.fail strong {
+.sources .fail > .lucide,
+.sources .fail strong {
   color: var(--fail);
 }
 .spin {
@@ -555,4 +586,55 @@ main {
 
 .toolbar .language {
   margin-left: -8px;
+}
+
+/* Several sources and calculated signals */
+.log .from {
+  margin-right: 12px;
+  color: var(--ink);
+}
+.signals li {
+  position: relative;
+}
+.signal.calculated {
+  padding-right: 28px;
+}
+span.signal {
+  display: flex;
+  align-items: center;
+}
+.signals .remove {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--slate);
+}
+.signals .note {
+  font-size: 12px;
+}
+.signals .add {
+  margin: 12px 16px;
+}
+.calculation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.calculation label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--slate);
+}
+.calculation .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
