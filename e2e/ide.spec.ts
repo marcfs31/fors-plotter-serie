@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { _electron, type ElectronApplication, expect, type FrameLocator, type Page, test } from '@playwright/test'
 
 const home = process.env['ARDUINO_IDE_HOME'] ?? mkdtempSync(join(tmpdir(), 'fors-ide-'))
@@ -30,16 +30,19 @@ async function start(): Promise<Page> {
   return (await mainWindow())!
 }
 
-/** The IDE can take its time to quit, or ask questions first. */
+/** The IDE can take its time to quit, and its helpers outlive it, which would keep the test waiting. */
 async function stop(): Promise<void> {
-  const main = app.process()
   await Promise.race([app.close().catch(() => {}), new Promise((done) => setTimeout(done, 5000))])
+  const folder = dirname(process.env['ARDUINO_IDE']!)
   try {
-    // Its helpers outlive it and would keep the test waiting.
-    if (process.platform === 'win32') execFileSync('taskkill', ['/T', '/F', '/PID', String(main.pid)], { stdio: 'ignore' })
-    else process.kill(-main.pid!, 'SIGKILL')
+    if (process.platform === 'win32') {
+      const programs = `Get-Process | Where-Object { $_.Path -like '${folder}\\*' } | Stop-Process -Force`
+      execFileSync('powershell', ['-NoProfile', '-Command', programs], { stdio: 'ignore' })
+    } else {
+      execFileSync('pkill', ['-KILL', '-f', `${folder}/`], { stdio: 'ignore' })
+    }
   } catch {
-    // Already gone.
+    // Everything had ended already.
   }
 }
 
