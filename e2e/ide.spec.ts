@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { _electron, type ElectronApplication, expect, type FrameLocator, type Page, test } from '@playwright/test'
 
 const home = process.env['ARDUINO_IDE_HOME'] ?? mkdtempSync(join(tmpdir(), 'fors-ide-'))
@@ -30,19 +30,28 @@ async function start(): Promise<Page> {
   return (await mainWindow())!
 }
 
+/** The programs that this program started, and those that they started. */
+function startedBy(pid: number): number[] {
+  const list =
+    process.platform === 'win32'
+      ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'])
+      : execFileSync('ps', ['-A', '-o', 'pid=,ppid='])
+  const all = list.toString().trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number) as [number, number])
+  const found = [pid]
+  for (const parent of found) found.push(...all.filter(([id, by]) => by === parent && !found.includes(id)).map(([id]) => id))
+  return found
+}
+
 /** The IDE can take its time to quit, and its helpers outlive it, which would keep the test waiting. */
 async function stop(): Promise<void> {
+  const programs = startedBy(app.process().pid!)
   await Promise.race([app.close().catch(() => {}), new Promise((done) => setTimeout(done, 5000))])
-  const folder = dirname(process.env['ARDUINO_IDE']!)
-  try {
-    if (process.platform === 'win32') {
-      const programs = `Get-Process | Where-Object { $_.Path -like '${folder}\\*' } | Stop-Process -Force`
-      execFileSync('powershell', ['-NoProfile', '-Command', programs], { stdio: 'ignore' })
-    } else {
-      execFileSync('pkill', ['-KILL', '-f', `${folder}/`], { stdio: 'ignore' })
+  for (const pid of programs) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // It had ended already.
     }
-  } catch {
-    // Everything had ended already.
   }
 }
 
