@@ -15,8 +15,13 @@ os.close(port)
 def listen():
     while True:
         try:
-            print("got", repr(os.read(board, 1024)), flush=True)
+            data = os.read(board, 1024)
         except OSError:
+            data = b""
+        # While nobody has the port open, Linux raises an error and macOS returns nothing.
+        if data:
+            print("got", repr(data), flush=True)
+        else:
             threading.Event().wait(0.05)
 
 
