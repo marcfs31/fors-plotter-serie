@@ -12,6 +12,8 @@ const RETRY_MS = 1000
 const WATCH_MS = 750
 /** Checks in a row that must find the port free. Uploads close and reopen it. */
 const FREE_CHECKS = 3
+/** Time for an upload to open the port, when it can't be seen doing so. */
+const UPLOAD_START_MS = 5000
 /** Chunks are sent to the window at most once per frame. */
 const FLUSH_MS = 16
 
@@ -68,6 +70,27 @@ export class Session {
 
   async resume(): Promise<void> {
     if (this.config) await this.connect(this.config)
+  }
+
+  /**
+   * Hands the port to `program` and takes it back once that is possible. For systems
+   * where a port has one user at a time, so nobody can see who has it.
+   */
+  async standAside(program: string): Promise<void> {
+    const config = this.config
+    if (!this.source || config?.type !== 'serial') return
+    const turn = await this.stop()
+    if (turn !== this.turn) return
+    this.events.onStatus({ state: 'waiting', program })
+    const attempt = (ms: number): void =>
+      this.later(ms, async () => {
+        try {
+          await this.start(config, turn, true)
+        } catch {
+          if (turn === this.turn) attempt(RETRY_MS)
+        }
+      })
+    attempt(UPLOAD_START_MS)
   }
 
   async send(text: string): Promise<AppError | null> {

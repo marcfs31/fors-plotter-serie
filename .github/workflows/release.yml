@@ -35,11 +35,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      # The same file works on every system.
+      - if: runner.os == 'Linux'
+        run: npm run build:ide
       - name: Attach to the release
         shell: bash
         run: |
           shopt -s nullglob
-          gh release upload "$TAG" dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage --clobber
+          gh release upload "$TAG" dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage dist/*.vsix --clobber
   publish:
     needs: build
     runs-on: ubuntu-latest

@@ -42,6 +42,7 @@ body,
 }
 body {
   margin: 0;
+  padding: 0;
   background: var(--paper);
   color: var(--ink);
   font: 500 14px/20px var(--sans);
@@ -637,4 +638,13 @@ span.signal {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+
+/* Narrower than the app's own window ever gets: a tab next to a sketch in the IDE. */
+@media (max-width: 879px) {
+  .lockup,
+  .top h1,
+  .signal-grid {
+    display: none;
+  }
 }

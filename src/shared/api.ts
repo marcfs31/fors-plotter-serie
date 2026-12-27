@@ -40,6 +40,8 @@ export interface PortEntry {
   name: PortName | null
   /** True when it looks like a development board. */
   likely: boolean
+  /** Chosen in the IDE around the plotter. */
+  selected?: boolean
 }
 
 export type Status =
@@ -76,6 +78,8 @@ export interface ForsApi {
   setLanguage(language: Language): Promise<void>
   onStatus(listener: (id: string, status: Status) => void): () => void
   onData(listener: (id: string, chunks: Chunk[]) => void): () => void
+  /** Where settings are kept, when that is not the page's own storage. */
+  settings?: { get(key: string): string | null; set(key: string, value: string): void }
 }
 
 /** The same place always has the same id, so it can't be opened twice. */

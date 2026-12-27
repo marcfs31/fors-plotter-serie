@@ -1,0 +1,19 @@
+{
+  "name": "fors-plotter-serie",
+  "displayName": "Fors Plotter Serie",
+  "description": "Live plotter for serial data, inside Arduino IDE 2.",
+  "publisher": "marcfs31",
+  "author": "Marc Fors",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "repository": "https://github.com/marcfs31/fors-plotter-serie",
+  "icon": "icon.png",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Visualization"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [{ "command": "forsPlotter.open", "title": "Open", "category": "Fors Plotter Serie", "icon": "$(pulse)" }],
+    "configurationDefaults": { "arduinoAPI.compareBeforeUpdate": false }
+  }
+}

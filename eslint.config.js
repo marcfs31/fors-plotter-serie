@@ -4,7 +4,7 @@ import { defineConfig } from 'eslint/config'
 import ts from 'typescript-eslint'
 
 export default defineConfig(
-  { ignores: ['out', 'dist', 'test-results', 'playwright-report'] },
+  { ignores: ['out', 'dist', 'dist-ide', 'ide-app', 'test-results', 'playwright-report'] },
   js.configs.recommended,
   ts.configs.strict,
   { rules: { '@typescript-eslint/no-non-null-assertion': 'off', 'no-undef': 'off' } },

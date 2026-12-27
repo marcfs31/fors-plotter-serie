@@ -6,6 +6,45 @@ on:
 permissions:
   contents: read
 jobs:
+  arduino-ide:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, asset: Windows_64bit.zip }
+          - { os: ubuntu-latest, asset: Linux_64bit.zip }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      IDE_VERSION: 2.3.11
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:ide
+      - name: Get Arduino IDE
+        run: |
+          curl -fsSL --retry 3 -o ide.zip "https://github.com/arduino/arduino-ide/releases/download/$IDE_VERSION/arduino-ide_${IDE_VERSION}_${{ matrix.asset }}"
+          mkdir ide-app && (cd ide-app && 7z x -y ../ide.zip > /dev/null)
+          PROGRAM=$(find "$PWD/ide-app" -maxdepth 2 \( -name 'Arduino IDE.exe' -o -name arduino-ide -type f \) | head -1)
+          test -n "$PROGRAM"
+          if [ "$RUNNER_OS" = Windows ]; then PROGRAM=$(cygpath -w "$PROGRAM"); else chmod +x "$PROGRAM"; fi
+          echo "ARDUINO_IDE=$PROGRAM" >> "$GITHUB_ENV"
+      - name: Plot inside Arduino IDE
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s '-screen 0 1500x950x24' npm run test:ide; else npm run test:ide; fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: arduino-ide-${{ matrix.os }}
+          path: |
+            test-results
+            dist/*.vsix
   check:
     runs-on: ubuntu-latest
     steps:

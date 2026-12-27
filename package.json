@@ -1,7 +1,7 @@
 {
   "name": "fors-plotter-serie",
   "productName": "Fors Plotter Serie",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Live plotter for serial data from Arduino and other boards.",
   "author": "Marc Fors",
   "license": "UNLICENSED",
@@ -19,7 +19,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
+    "test:ide": "playwright test",
     "notices": "node scripts/notices.mjs",
+    "build:ide": "vite build -c vite.ide.config.ts --mode page && vite build -c vite.ide.config.ts --mode host && node scripts/package-ide.mjs",
     "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
@@ -33,7 +35,9 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/vscode": "~1.80.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "@vscode/vsce": "^4.1.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",

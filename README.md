@@ -15,6 +15,18 @@ Download the file for your computer from [Releases](https://github.com/marcfs31/
 
 The app is not signed with a paid developer certificate, so the first start shows a warning. On macOS, try to open it once, then go to System Settings, Privacy & Security, and press **Open Anyway**. On Windows, press **More info** and then **Run anyway**.
 
+### Inside Arduino IDE 2
+
+The extension shows the same plotter in a tab of the IDE. It works on Windows, macOS and Linux.
+
+1. Download the file ending in `arduino-ide.vsix` from [Releases](https://github.com/marcfs31/fors-plotter-serie/releases/latest) and quit Arduino IDE.
+2. Copy the file into the `plugins` folder, and create that folder if it isn't there:
+   - Windows: `C:\Users\<your name>\.arduinoIDE\plugins`
+   - macOS and Linux: `~/.arduinoIDE/plugins`
+3. Start the IDE and press **Fors Plotter** at the bottom right.
+
+The plotter starts on the port chosen in the IDE. Close the IDE's own Serial Monitor and Serial Plotter on Windows, where a port has one user at a time. To update or remove the extension, delete the old file from `plugins`.
+
 ## Use
 
 Choose the port, set the speed to match `Serial.begin()`, and press **Connect**. Without a board, press **Try the demo**.
@@ -76,7 +88,7 @@ npm run dist    # build the app for this computer, into dist/
 
 On macOS and Linux the app never locks the port. It checks about once a second whether another program, such as an Arduino upload, has opened it. If so, the app closes the port, waits until the other program is done and connects again.
 
-Windows gives a port to one program at a time. There, press **Free port** before uploading and **Reconnect** after. The same button is there on macOS and Linux if you want to be certain.
+Windows gives a port to one program at a time. The IDE extension therefore lets go of the port each time the IDE finishes compiling, and connects again 5 seconds later or once the upload is done. In the separate app, press **Free port** before uploading and **Reconnect** after. The same button is there on macOS and Linux if you want to be certain.
 
 Opening a port restarts some boards, such as the Uno. That comes from the board, and the Arduino IDE does the same.
 
@@ -96,6 +108,7 @@ npm run test:e2e   # the real app against pretend boards; on Linux without a scr
 - `src/core`: parser, storage and view, without any interface code.
 - `src/main`: serial port, network, files.
 - `src/renderer`: the window.
+- `src/ide`: the Arduino IDE extension, around the same window. `npm run build:ide` packs it into `dist/`, and `npm run test:ide` runs it in the Arduino IDE named by `ARDUINO_IDE`.
 
 To release, set the version in `package.json` and `CHANGELOG.md`, run `npm run notices`, and push an annotated tag such as `v0.2.0`. The release is published once every platform has built.
 
