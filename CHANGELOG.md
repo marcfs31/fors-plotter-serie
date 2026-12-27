@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Extension for Arduino IDE 2: the same plotter in a tab of the IDE. It starts on the port chosen in the IDE, and lets go of the port by itself while the IDE uploads, on Windows too.
+
+### Changed
+
+- The monitor starts closed where there is little height, so the chart has room.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

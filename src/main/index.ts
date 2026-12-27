@@ -1,13 +1,9 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
-import { type AppError, isSourceConfig, sourceId } from '../shared/api'
 import { isLanguage, type Language, MESSAGES, pickLanguage } from '../shared/i18n'
-import { findPortUser } from './portUsers'
-import { Session } from './session'
-import { createOpener, listPorts } from './sources'
-
-const MAX_RECORDING_BYTES = 200 * 1024 * 1024
+import { Hub } from './hub'
+import { readRecording, RECORDING_EXTENSIONS, writeExport } from './recordings'
+import { listPorts } from './sources'
 
 let window: BrowserWindow | null = null
 let language: Language = 'en'
@@ -16,33 +12,10 @@ const emit = (channel: string, ...payload: unknown[]): void => {
   if (window && !window.isDestroyed()) window.webContents.send(channel, ...payload)
 }
 
-const sessions = new Map<string, Session>()
-
-function sessionFor(id: string): Session {
-  let session = sessions.get(id)
-  if (!session) {
-    session = new Session(
-      createOpener(),
-      {
-        onStatus: (s) => emit('status', id, s),
-        onData: (c) => emit('data', id, c)
-      },
-      findPortUser
-    )
-    sessions.set(id, session)
-  }
-  return session
-}
-
-async function disconnect(id: string): Promise<void> {
-  const session = sessions.get(id)
-  sessions.delete(id)
-  await session?.disconnect()
-}
-
-function disconnectAll(): void {
-  for (const id of sessions.keys()) void disconnect(id)
-}
+const hub = new Hub({
+  onStatus: (id, s) => emit('status', id, s),
+  onData: (id, c) => emit('data', id, c)
+})
 
 function createWindow(): void {
   window = new BrowserWindow({
@@ -65,10 +38,10 @@ function createWindow(): void {
   window.once('ready-to-show', () => window?.show())
   window.on('closed', () => {
     window = null
-    disconnectAll()
+    void hub.disconnectAll()
   })
   // A fresh page knows nothing of sources opened before it.
-  window.webContents.on('did-start-loading', disconnectAll)
+  window.webContents.on('did-start-loading', () => void hub.disconnectAll())
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (e) => e.preventDefault())
 
@@ -135,39 +108,27 @@ function buildMenu(): void {
 }
 
 ipcMain.handle('listPorts', () => listPorts())
-ipcMain.handle('connect', (_e, id: unknown, config: unknown) => {
-  if (!isSourceConfig(config) || id !== sourceId(config)) throw new Error('Invalid source')
-  return sessionFor(id).connect(config)
-})
-ipcMain.handle('disconnect', (_e, id: string) => disconnect(id))
-ipcMain.handle('release', (_e, id: string) => sessions.get(id)?.release())
-ipcMain.handle('resume', (_e, id: string) => sessions.get(id)?.resume())
+ipcMain.handle('connect', (_e, id: unknown, config: unknown) => hub.connect(id, config))
+ipcMain.handle('disconnect', (_e, id: string) => hub.disconnect(id))
+ipcMain.handle('release', (_e, id: string) => hub.release(id))
+ipcMain.handle('resume', (_e, id: string) => hub.resume(id))
+ipcMain.handle('send', (_e, id: string, text: unknown) => hub.send(id, text))
 ipcMain.handle('setLanguage', (_e, choice: unknown) => {
   if (!isLanguage(choice) || choice === language) return
   language = choice
   buildMenu()
 })
-ipcMain.handle('send', (_e, id: string, text: unknown): Promise<AppError | null> | AppError =>
-  sessions.get(id)?.send(String(text)) ?? { code: 'notConnected' }
-)
 
 ipcMain.handle('openRecording', async () => {
   if (!window) return null
   const { filePaths } = await dialog.showOpenDialog(window, {
     properties: ['openFile'],
     filters: [
-      { name: MESSAGES[language].recordings, extensions: ['csv', 'txt', 'log'] },
+      { name: MESSAGES[language].recordings, extensions: RECORDING_EXTENSIONS },
       { name: MESSAGES[language].allFiles, extensions: ['*'] }
     ]
   })
-  const path = filePaths[0]
-  if (!path) return null
-  try {
-    if ((await stat(path)).size > MAX_RECORDING_BYTES) return { error: { code: 'tooLarge' } }
-    return { name: basename(path), text: await readFile(path, 'utf8') }
-  } catch (e) {
-    return { error: { code: 'read', detail: (e as Error).message } }
-  }
+  return filePaths[0] ? readRecording(filePaths[0]) : null
 })
 
 ipcMain.handle('saveFile', async (_e, name: unknown, data: unknown) => {
@@ -176,13 +137,7 @@ ipcMain.handle('saveFile', async (_e, name: unknown, data: unknown) => {
   const { filePath } = await dialog.showSaveDialog(window, {
     defaultPath: join(app.getPath('documents'), basename(name))
   })
-  if (!filePath) return null
-  try {
-    await writeFile(filePath, data)
-    return { name: basename(filePath) }
-  } catch (e) {
-    return { error: { code: 'save', detail: (e as Error).message } }
-  }
+  return filePath ? writeExport(filePath, data) : null
 })
 
 void app.whenReady().then(() => {

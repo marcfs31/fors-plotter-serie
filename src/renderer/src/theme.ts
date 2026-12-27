@@ -27,14 +27,26 @@ export const CHART_INK: Record<Theme, { surface: string; text: string; ink: stri
   dark: { surface: '#10131C', text: '#AAB0C4', ink: '#EEF0F8', line: '#2A2F44' }
 }
 
+/** Inside an IDE the page follows the IDE, which marks its theme on the body. */
+function hostIsDark(media: MediaQueryList): boolean {
+  const { classList } = document.body
+  if (classList.contains('vscode-light')) return false
+  return classList.contains('vscode-dark') || classList.contains('vscode-high-contrast') || media.matches
+}
+
 export function useTheme(choice: ThemeChoice): Theme {
   const query = '(prefers-color-scheme: dark)'
-  const [systemDark, setSystemDark] = useState(() => matchMedia(query).matches)
+  const [systemDark, setSystemDark] = useState(() => hostIsDark(matchMedia(query)))
   useEffect(() => {
     const media = matchMedia(query)
-    const update = (): void => setSystemDark(media.matches)
+    const update = (): void => setSystemDark(hostIsDark(media))
+    const body = new MutationObserver(update)
+    body.observe(document.body, { attributeFilter: ['class'] })
     media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    return () => {
+      body.disconnect()
+      media.removeEventListener('change', update)
+    }
   }, [])
   const theme = choice === 'system' ? (systemDark ? 'dark' : 'light') : choice
   useEffect(() => {

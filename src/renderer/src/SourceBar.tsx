@@ -24,6 +24,8 @@ export function SourceBar({ type, onType, open, onConnect, onOpenFile }: Props) 
   const { t } = useTexts()
   const [ports, setPorts] = useState<PortEntry[]>([])
   const [path, setPath] = useSetting('port', '')
+  /** The IDE's port is only a suggestion; a choice made here wins. */
+  const [picked, setPicked] = useState(false)
   const [customPath, setCustomPath] = useSetting('customPort', '')
   const [baud, setBaud] = useSetting('baud', 9600)
   const [host, setHost] = useSetting('host', '')
@@ -44,9 +46,10 @@ export function SourceBar({ type, onType, open, onConnect, onOpenFile }: Props) 
   }, [type, refresh])
 
   const free = ports.filter((p) => !open.has(p.path))
+  const ideChoice = picked ? undefined : free.find((p) => p.selected)?.path
   const known = path === OTHER || free.some((p) => p.path === path)
   // Without a usable earlier choice, suggest the first thing that looks like a board.
-  const selected = known ? path : (free.find((p) => p.likely)?.path ?? '')
+  const selected = ideChoice ?? (known ? path : (free.find((p) => p.likely)?.path ?? ''))
   const serialPath = selected === OTHER ? customPath.trim() : selected
 
   const config: SourceConfig | null =
@@ -90,7 +93,10 @@ export function SourceBar({ type, onType, open, onConnect, onOpenFile }: Props) 
             aria-label={t.port}
             className="port"
             value={selected}
-            onChange={(e) => setPath(e.target.value)}
+            onChange={(e) => {
+              setPicked(true)
+              setPath(e.target.value)
+            }}
           >
             {!selected && <option value="">{free.length ? t.choosePort : t.noPorts}</option>}
             {free.map((p) => (

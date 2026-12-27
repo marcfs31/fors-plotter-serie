@@ -1,6 +1,9 @@
 node_modules
 out
 dist
+dist-ide
+ide-app
+ide.zip
 test-results
 playwright-report
 .DS_Store

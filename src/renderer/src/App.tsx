@@ -24,6 +24,8 @@ const PANEL_MS = 100
 /** Long recordings make statistics slower, so they refresh less. */
 const PANEL_MS_LONG = 500
 const LONG_ROWS = 200_000
+/** In less than this, as in a small IDE window, the chart needs the monitor's place. */
+const ROOMY_HEIGHT = 560
 
 interface Toast {
   text: string
@@ -63,7 +65,7 @@ function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
   const [fixedY, setFixedY] = useSetting('fixedY', false)
   const [yText, setYText] = useSetting<[string, string]>('yRange', ['0', '1023'])
   const [smooth, setSmooth] = useSetting('smooth', false)
-  const [monitorOpen, setMonitorOpen] = useSetting('monitor', true)
+  const [monitorOpen, setMonitorOpen] = useSetting('monitor', innerHeight >= ROOMY_HEIGHT)
   const [sideWidth, setSideWidth] = useSetting('sideWidth', 264)
   const [monitorHeight, setMonitorHeight] = useSetting('monitorHeight', 180)
   const theme = useTheme(themeChoice)

@@ -44,6 +44,28 @@ describe('Session', () => {
     expect(t.states.at(-1)).toBe('connected')
   })
 
+  it('hands the port to an upload it cannot see, and takes it back', async () => {
+    const t = setup()
+    await t.session.connect(config)
+    await t.session.standAside('Arduino IDE')
+    expect(t.close).toHaveBeenCalledOnce()
+    t.setFail(true)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(t.states).toEqual(['connecting', 'connected', 'waiting'])
+    t.setFail(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(t.states.at(-1)).toBe('connected')
+  })
+
+  it('does not take back a port that was freed by hand', async () => {
+    const t = setup()
+    await t.session.connect(config)
+    await t.session.release()
+    await t.session.standAside('Arduino IDE')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(t.states.at(-1)).toBe('released')
+  })
+
   it('stops retrying after disconnect', async () => {
     const t = setup()
     await t.session.connect(config)
