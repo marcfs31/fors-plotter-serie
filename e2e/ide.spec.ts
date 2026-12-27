@@ -12,10 +12,13 @@ const home = process.env['ARDUINO_IDE_HOME'] ?? mkdtempSync(join(tmpdir(), 'fors
 let app: ElectronApplication
 
 async function start(): Promise<Page> {
+  // Windows programs expect these to exist.
+  const [roaming, local] = ['Roaming', 'Local'].map((name) => join(home, 'AppData', name)) as [string, string]
+  for (const folder of [roaming, local]) mkdirSync(folder, { recursive: true })
   app = await _electron.launch({
     executablePath: process.env['ARDUINO_IDE']!,
     args: ['--disable-gpu', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData'), LOCALAPPDATA: join(home, 'AppData', 'Local') },
+    env: { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local },
     timeout: 60_000
   })
   // The IDE shows its splash screen until it knows whether it is online.
