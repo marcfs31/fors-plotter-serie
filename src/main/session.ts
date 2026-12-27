@@ -1,5 +1,5 @@
 import { StringDecoder } from 'node:string_decoder'
-import type { Chunk, SourceConfig, Status } from '../shared/api'
+import type { AppError, Chunk, SourceConfig, Status } from '../shared/api'
 import { explain, type Opener, type OpenSource } from './sources'
 
 export interface SessionEvents {
@@ -49,7 +49,7 @@ export class Session {
       if (program) this.waitForPort(config, turn, program, false)
       else await this.start(config, turn, false)
     } catch (e) {
-      if (turn === this.turn) this.events.onStatus({ state: 'error', message: explain(e, config) })
+      if (turn === this.turn) this.events.onStatus({ state: 'error', error: explain(e, config) })
     }
   }
 
@@ -70,13 +70,13 @@ export class Session {
     if (this.config) await this.connect(this.config)
   }
 
-  async send(text: string): Promise<string | null> {
-    if (!this.source) return 'Connect to a source before sending.'
+  async send(text: string): Promise<AppError | null> {
+    if (!this.source) return { code: 'notConnected' }
     try {
       await this.source.write(text)
       return null
     } catch (e) {
-      return `The message wasn’t sent: ${(e as Error).message}`
+      return { code: 'send', detail: (e as Error).message }
     }
   }
 

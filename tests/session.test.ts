@@ -128,13 +128,13 @@ it('lists boards first, under the macOS call-out name', () => {
       { path: '/dev/tty.usbmodem101', vendorId: '2341', productId: '0043' }
     ])
   ).toEqual([
-    { path: '/dev/cu.usbmodem101', name: 'Arduino Uno', likely: true },
+    { path: '/dev/cu.usbmodem101', name: { kind: 'product', text: 'Arduino Uno' }, likely: true },
     { path: '/dev/cu.Bluetooth-Incoming-Port', name: null, likely: false }
   ])
 })
 
 it('explains a busy port', () => {
-  expect(explain(new Error('Error: Error Resource temporarily unavailable Cannot lock port'), config)).toMatch(/Arduino IDE/)
+  expect(explain(new Error('Error: Error Resource temporarily unavailable Cannot lock port'), config)).toEqual({ code: 'busy' })
 })
 
 it('reads lsof output, ignoring this app', () => {

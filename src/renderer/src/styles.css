@@ -552,3 +552,7 @@ main {
     animation-duration: 6s;
   }
 }
+
+.toolbar .language {
+  margin-left: -8px;
+}

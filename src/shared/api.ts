@@ -1,14 +1,43 @@
 /** Contract between the main process (hardware, files) and the window. */
 
+import type { Language } from './i18n'
+
 export type SourceConfig =
   | { type: 'serial'; path: string; baudRate: number }
   | { type: 'tcp'; host: string; port: number }
   | { type: 'demo' }
 
+/** What went wrong, worded in the person's language by the window. */
+export interface AppError {
+  code:
+    | 'busy'
+    | 'permission'
+    | 'missing'
+    | 'speed'
+    | 'open'
+    | 'hostNotFound'
+    | 'refused'
+    | 'noAnswer'
+    | 'unreachable'
+    | 'unknown'
+    | 'notConnected'
+    | 'send'
+    | 'tooLarge'
+    | 'read'
+    | 'save'
+  /** The port, address or system message to name. */
+  detail?: string
+}
+
+export type PortName =
+  | { kind: 'product'; text: string }
+  | { kind: 'board'; text: string }
+  | { kind: 'adapter'; text: string }
+
 export interface PortEntry {
   path: string
-  /** Board or adapter name, when the USB ID is known. */
-  name: string | null
+  /** Known from the USB ID. */
+  name: PortName | null
   /** True when it looks like a development board. */
   likely: boolean
 }
@@ -23,7 +52,7 @@ export type Status =
   | { state: 'waiting'; program: string }
   /** Port handed over by hand, until the person takes it back. */
   | { state: 'released' }
-  | { state: 'error'; message: string }
+  | { state: 'error'; error: AppError }
 
 export interface Chunk {
   /** Milliseconds since the epoch. */
@@ -37,11 +66,13 @@ export interface ForsApi {
   disconnect(): Promise<void>
   release(): Promise<void>
   resume(): Promise<void>
-  /** Resolves to an error message, or null when sent. */
-  send(text: string): Promise<string | null>
-  openRecording(): Promise<{ name: string; text: string } | { error: string } | null>
+  /** Resolves to null when sent. */
+  send(text: string): Promise<AppError | null>
+  openRecording(): Promise<{ name: string; text: string } | { error: AppError } | null>
   /** Resolves to the saved file's name, or null when cancelled. */
-  saveFile(name: string, data: string | Uint8Array): Promise<{ name: string } | { error: string } | null>
+  saveFile(name: string, data: string | Uint8Array): Promise<{ name: string } | { error: AppError } | null>
+  /** Language of the menu and file dialogs. */
+  setLanguage(language: Language): Promise<void>
   onStatus(listener: (status: Status) => void): () => void
   onData(listener: (chunks: Chunk[]) => void): () => void
 }

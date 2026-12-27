@@ -2,6 +2,8 @@ import { Download, Image, Monitor as Screen, Moon, Pause, Play, Sun, Terminal, T
 import { useState } from 'react'
 import type { Engine } from '../../core/engine'
 import type { XMode } from '../../core/store'
+import { isLanguage, LANGUAGES, type Language } from '../../shared/i18n'
+import { type Texts, useTexts } from './i18n'
 import type { ThemeChoice } from './theme'
 
 const SPANS: Record<XMode, number[]> = {
@@ -10,9 +12,9 @@ const SPANS: Record<XMode, number[]> = {
 }
 const CUSTOM = 'custom'
 
-function spanLabel(span: number, mode: XMode): string {
-  if (mode === 'samples') return `Last ${span.toLocaleString('en')} samples`
-  return span < 60 ? `Last ${span} s` : `Last ${span / 60} min`
+function spanLabel({ t, format }: Texts, span: number, mode: XMode): string {
+  if (mode === 'samples') return t.lastSamples(format.count(span))
+  return span < 60 ? t.lastSeconds(format.count(span)) : t.lastMinutes(format.count(span / 60))
 }
 
 interface Props {
@@ -31,6 +33,7 @@ interface Props {
   onYText(text: [string, string]): void
   onMonitor(open: boolean): void
   onTheme(theme: ThemeChoice): void
+  onLanguage(language: Language): void
   onView(): void
   onClear(): void
   onExportCsv(): void
@@ -39,6 +42,8 @@ interface Props {
 
 export function Toolbar(p: Props) {
   const { engine } = p
+  const texts = useTexts()
+  const { t } = texts
   const [custom, setCustom] = useState(false)
   const frozen = engine.frozen !== null
   const presets = SPANS[engine.xMode]
@@ -51,22 +56,22 @@ export function Toolbar(p: Props) {
   const themes: ThemeChoice[] = ['system', 'light', 'dark']
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="Chart">
+    <div className="toolbar" role="toolbar" aria-label={t.chart}>
       <button
         type="button"
         className={frozen ? 'primary' : ''}
         disabled={!p.hasData}
-        title="Space"
+        title={t.space}
         onClick={view(() => (frozen ? engine.goLive() : engine.pause()))}
       >
         {frozen ? <Play aria-hidden /> : <Pause aria-hidden />}
-        {frozen ? (engine.recordingName ? 'Show all' : 'Go live') : 'Pause'}
+        {frozen ? (engine.recordingName ? t.showAll : t.goLive) : t.pause}
       </button>
 
       <label>
-        <span>Show</span>
+        <span>{t.show}</span>
         <select
-          aria-label="Visible range"
+          aria-label={t.visibleRange}
           value={isCustom ? CUSTOM : (engine.span ?? 'fit')}
           onChange={(e) => {
             const v = e.target.value
@@ -74,21 +79,21 @@ export function Toolbar(p: Props) {
             if (v !== CUSTOM) view(() => engine.setSpan(v === 'fit' ? null : Number(v)))()
           }}
         >
-          <option value="fit">All data</option>
+          <option value="fit">{t.allData}</option>
           {presets.map((s) => (
             <option key={s} value={s}>
-              {spanLabel(s, engine.xMode)}
+              {spanLabel(texts, s, engine.xMode)}
             </option>
           ))}
-          <option value={CUSTOM}>Custom…</option>
+          <option value={CUSTOM}>{t.custom}</option>
         </select>
         {isCustom && (
           <input
             className="short"
             type="number"
             min={1}
-            aria-label={engine.xMode === 'samples' ? 'Samples to show' : 'Seconds to show'}
-            placeholder={engine.xMode === 'samples' ? 'samples' : 'seconds'}
+            aria-label={engine.xMode === 'samples' ? t.samplesToShow : t.secondsToShow}
+            placeholder={engine.xMode === 'samples' ? t.samplesUnit : t.secondsUnit}
             defaultValue={engine.span ?? ''}
             onChange={(e) => {
               const n = e.target.valueAsNumber
@@ -99,44 +104,44 @@ export function Toolbar(p: Props) {
       </label>
 
       <label>
-        <span>By</span>
+        <span>{t.by}</span>
         <select
-          aria-label="Horizontal axis"
+          aria-label={t.horizontalAxis}
           value={engine.xMode}
           disabled={!engine.hasTime}
-          title={engine.hasTime ? undefined : 'This file has no times'}
+          title={engine.hasTime ? undefined : t.noTimes}
           onChange={(e) => {
             setCustom(false)
             view(() => engine.setXMode(e.target.value as XMode))()
           }}
         >
-          <option value="samples">Sample</option>
-          <option value="time">Time</option>
+          <option value="samples">{t.bySample}</option>
+          <option value="time">{t.byTime}</option>
         </select>
       </label>
 
       <label>
-        <span>Panels</span>
-        <select aria-label="Panels" value={p.split ? 'split' : 'one'} onChange={(e) => p.onSplit(e.target.value === 'split')}>
-          <option value="one">Together</option>
-          <option value="split">One per signal</option>
+        <span>{t.panels}</span>
+        <select aria-label={t.panels} value={p.split ? 'split' : 'one'} onChange={(e) => p.onSplit(e.target.value === 'split')}>
+          <option value="one">{t.together}</option>
+          <option value="split">{t.onePerSignal}</option>
         </select>
       </label>
 
-      <label title={p.split ? 'Each panel has its own scale' : undefined}>
-        <span>Height</span>
+      <label title={p.split ? t.ownScale : undefined}>
+        <span>{t.scale}</span>
         <select
-          aria-label="Vertical scale"
+          aria-label={t.verticalScale}
           value={p.fixedY && !p.split ? 'fixed' : 'auto'}
           disabled={p.split}
           onChange={(e) => p.onFixedY(e.target.value === 'fixed')}
         >
-          <option value="auto">Fit values</option>
-          <option value="fixed">Fixed</option>
+          <option value="auto">{t.fitValues}</option>
+          <option value="fixed">{t.fixed}</option>
         </select>
         {p.fixedY && !p.split && (
           <>
-            {(['Lowest value', 'Highest value'] as const).map((label, i) => (
+            {[t.lowest, t.highest].map((label, i) => (
               <input
                 key={label}
                 className="short"
@@ -152,39 +157,52 @@ export function Toolbar(p: Props) {
         )}
       </label>
 
-      <label title="Draw curves between samples. Turn off to see the exact measured shape.">
+      <label title={t.interpolateHint}>
         <input type="checkbox" checked={p.smooth} onChange={(e) => p.onSmooth(e.target.checked)} />
-        Interpolate
+        {t.interpolate}
       </label>
 
       <span className="spacer" />
 
-      <button type="button" className="icon" title="Clear data" disabled={!p.hasData} onClick={p.onClear}>
-        <Trash2 aria-label="Clear data" />
+      <button type="button" className="icon" title={t.clear} disabled={!p.hasData} onClick={p.onClear}>
+        <Trash2 aria-label={t.clear} />
       </button>
-      <button type="button" className="icon" title="Save data as CSV" disabled={!p.hasData} onClick={p.onExportCsv}>
-        <Download aria-label="Save data as CSV" />
+      <button type="button" className="icon" title={t.saveCsv} disabled={!p.hasData} onClick={p.onExportCsv}>
+        <Download aria-label={t.saveCsv} />
       </button>
-      <button type="button" className="icon" title="Save chart as image" disabled={!p.hasData} onClick={p.onExportPng}>
-        <Image aria-label="Save chart as image" />
+      <button type="button" className="icon" title={t.saveImage} disabled={!p.hasData} onClick={p.onExportPng}>
+        <Image aria-label={t.saveImage} />
       </button>
       <button
         type="button"
         className="icon"
-        title={p.monitorOpen ? 'Hide monitor' : 'Show monitor'}
+        title={p.monitorOpen ? t.hideMonitor : t.showMonitor}
         aria-pressed={p.monitorOpen}
         onClick={() => p.onMonitor(!p.monitorOpen)}
       >
-        <Terminal aria-label="Monitor" />
+        <Terminal aria-label={t.monitor} />
       </button>
       <button
         type="button"
         className="icon"
-        title={`Theme: ${p.theme}`}
+        title={t.theme[p.theme]}
         onClick={() => p.onTheme(themes[(themes.indexOf(p.theme) + 1) % themes.length]!)}
       >
-        <NextTheme aria-label={`Theme: ${p.theme}`} />
+        <NextTheme aria-label={t.theme[p.theme]} />
       </button>
+      <select
+        className="language"
+        aria-label={t.language}
+        title={t.language}
+        value={texts.language}
+        onChange={(e) => isLanguage(e.target.value) && p.onLanguage(e.target.value)}
+      >
+        {Object.entries(LANGUAGES).map(([code, name]) => (
+          <option key={code} value={code} lang={code}>
+            {name}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }

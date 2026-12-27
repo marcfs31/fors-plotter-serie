@@ -1,6 +1,7 @@
 import { SendHorizontal } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { MonitorLine } from '../../core/engine'
+import { useTexts } from './i18n'
 import { useSetting } from './settings'
 
 const ENDINGS = { none: '', lf: '\n', cr: '\r', crlf: '\r\n' }
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function Monitor({ lines, connected, onSend }: Props) {
+  const { t } = useTexts()
   const [text, setText] = useState('')
   const [ending, setEnding] = useSetting<keyof typeof ENDINGS>('ending', 'lf')
   const [onlyMessages, setOnlyMessages] = useState(false)
@@ -35,7 +37,7 @@ export function Monitor({ lines, connected, onSend }: Props) {
   }
 
   return (
-    <section className="monitor" aria-label="Monitor">
+    <section className="monitor" aria-label={t.monitor}>
       <div
         className="log"
         ref={log}
@@ -48,7 +50,7 @@ export function Monitor({ lines, connected, onSend }: Props) {
         {shown.map((l) => (
           <div key={l.id} className={l.kind}>
             {times && <span className="time">{clock(l.t)}</span>}
-            {l.kind === 'sent' ? `You sent: ${l.text}` : l.text}
+            {l.kind === 'sent' ? t.sent(l.text) : l.text}
           </div>
         ))}
       </div>
@@ -63,8 +65,8 @@ export function Monitor({ lines, connected, onSend }: Props) {
         }}
       >
         <input
-          aria-label="Message to the board"
-          placeholder={connected ? 'Message to the board' : 'Connect to send messages'}
+          aria-label={t.message}
+          placeholder={connected ? t.message : t.connectToSend}
           value={text}
           disabled={!connected}
           onChange={(e) => setText(e.target.value)}
@@ -75,23 +77,23 @@ export function Monitor({ lines, connected, onSend }: Props) {
             e.preventDefault()
           }}
         />
-        <select aria-label="Line ending" value={ending} onChange={(e) => setEnding(e.target.value as keyof typeof ENDINGS)}>
-          <option value="none">No line ending</option>
-          <option value="lf">New line</option>
-          <option value="cr">Carriage return</option>
-          <option value="crlf">Both NL and CR</option>
+        <select aria-label={t.lineEnding} value={ending} onChange={(e) => setEnding(e.target.value as keyof typeof ENDINGS)}>
+          <option value="none">{t.noEnding}</option>
+          <option value="lf">{t.newLine}</option>
+          <option value="cr">{t.carriageReturn}</option>
+          <option value="crlf">{t.bothEndings}</option>
         </select>
         <button type="submit" disabled={!connected}>
           <SendHorizontal aria-hidden />
-          Send message
+          {t.send}
         </button>
         <label>
           <input type="checkbox" checked={onlyMessages} onChange={(e) => setOnlyMessages(e.target.checked)} />
-          Hide plotted lines
+          {t.hidePlotted}
         </label>
         <label>
           <input type="checkbox" checked={times} onChange={(e) => setTimes(e.target.checked)} />
-          Show times
+          {t.showTimes}
         </label>
       </form>
     </section>

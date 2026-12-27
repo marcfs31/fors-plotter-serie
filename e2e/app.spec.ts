@@ -222,3 +222,18 @@ test('explains a file without values', async () => {
   await page.getByLabel('Source', { exact: true }).selectOption('file')
   await expect(page.getByText('notes.txt has no values to plot.')).toBeVisible()
 })
+
+test('speaks English, Spanish and Catalan, and remembers the choice', async () => {
+  await page.getByLabel('Language').selectOption('es')
+  await expect(page.getByText('Conecta una placa para empezar')).toBeVisible()
+  await page.getByRole('button', { name: 'Prueba la demo' }).click()
+  await expect(page.locator('.signals .value').first()).toHaveText(/^\d+,\d\d$/)
+  await page.getByLabel('Idioma').selectOption('ca')
+  await expect(page.getByRole('heading', { name: 'Senyals' })).toBeVisible()
+  await expect(page.getByTestId('rate')).toContainText('línies/s')
+  const menu = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.map((i) => i.label))
+  await expect.poll(menu).toContain('Fitxer')
+  await page.reload()
+  await expect(page.getByText('Connecta una placa per començar')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ca')
+})

@@ -14,6 +14,7 @@ const api: ForsApi = {
   release: () => ipcRenderer.invoke('release'),
   resume: () => ipcRenderer.invoke('resume'),
   send: (text) => ipcRenderer.invoke('send', text),
+  setLanguage: (language) => ipcRenderer.invoke('setLanguage', language),
   openRecording: () => ipcRenderer.invoke('openRecording'),
   saveFile: (name, data) => ipcRenderer.invoke('saveFile', name, data),
   onStatus: (listener) => subscribe('status', listener),

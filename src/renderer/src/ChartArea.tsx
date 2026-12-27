@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import type { Engine } from '../../core/engine'
 import type { SeriesInfo } from '../../core/store'
-import { formatValue, formatX } from './format'
+import { signalName, useTexts } from './i18n'
 import { CHART_INK, seriesStyle, type Theme } from './theme'
 
 export interface ChartHandle {
@@ -31,6 +31,7 @@ const MAX_DRAW_SHARE = 0.5
 
 export function ChartArea(props: Props) {
   const { engine, series, theme, split, smooth, handleRef } = props
+  const { t, format } = useTexts()
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   useEffect(() => {
@@ -52,7 +53,7 @@ export function ChartArea(props: Props) {
     tip.hidden = true
     let drawing = false
 
-    const names = new Map(latest.current.series.map((s) => [s.id, s.name]))
+    const names = new Map(latest.current.series.map((s) => [s.id, signalName(t, s.name)]))
     const makePanel = (panelIds: number[], last: boolean): { plot: uPlot; ids: number[] } => {
       const wrap = document.createElement('div')
       wrap.className = 'panel'
@@ -100,14 +101,17 @@ export function ChartArea(props: Props) {
               values: (_u, ticks) => {
                 if (!last) return ticks.map(() => '')
                 const r = engine.range()
-                return ticks.map((t) => formatX(t, engine.xMode, r ? r[1] - r[0] : 1))
+                const width = r ? r[1] - r[0] : 1
+                return ticks.map((x) =>
+                  engine.xMode === 'time' ? format.time(x, width) : Number.isInteger(x) ? format.count(x) : ''
+                )
               }
             },
             {
               ...axis,
               space: 32,
               size: 68,
-              values: (_u, ticks) => axisLabels(ticks)
+              values: (_u, ticks) => format.axis(ticks)
             }
           ],
           series: [
@@ -173,13 +177,13 @@ export function ChartArea(props: Props) {
       if (x === null) return
       const title = document.createElement('strong')
       title.textContent =
-        engine.xMode === 'samples' ? `Sample ${x.toLocaleString('en')}` : formatX(x, 'time', 0.05)
+        engine.xMode === 'samples' ? t.sample(format.count(x)) : format.time(x, 0.05)
       const rows = ids.slice(0, MAX_TIP_ROWS).map((id) => {
         const row = document.createElement('div')
         const swatch = document.createElement('span')
         swatch.style.background = seriesStyle(id, theme).color
         const value = document.createElement('b')
-        value.textContent = formatValue(engine.store.valueAt(id, x, engine.xMode))
+        value.textContent = format.value(engine.store.valueAt(id, x, engine.xMode))
         row.append(swatch, names.get(id) ?? '', value)
         return row
       })
@@ -231,7 +235,7 @@ export function ChartArea(props: Props) {
     frame = requestAnimationFrame(draw)
 
     handleRef.current = {
-      toPng: () => renderPng(built, latest.current, theme)
+      toPng: () => renderPng(built, latest.current.series, names, theme)
     }
 
     return () => {
@@ -242,7 +246,7 @@ export function ChartArea(props: Props) {
       handleRef.current = null
       latest.current.onCursor(null)
     }
-  }, [engine, seriesKey, split, theme, yMin, yMax, smooth, handleRef])
+  }, [engine, seriesKey, split, theme, yMin, yMax, smooth, handleRef, t, format])
 
   return <div className="chart" ref={host} data-testid="chart" />
 }
@@ -253,20 +257,11 @@ function autoRange(min: number | null, max: number | null): [number, number] {
   return [min - pad, max + pad]
 }
 
-/** Same number of decimals on every tick, taken from their spacing. */
-function axisLabels(ticks: number[]): string[] {
-  if (ticks.length < 2) return ticks.map((t) => formatValue(t))
-  const step = Math.abs(ticks[1]! - ticks[0]!)
-  const top = Math.max(...ticks.map(Math.abs))
-  if (top >= 1e6 || step < 1e-4) return ticks.map((t) => (t === 0 ? '0' : t.toExponential(1)))
-  const decimals = Math.min(4, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))
-  return ticks.map((t) => t.toFixed(decimals))
-}
-
 /** The chart as seen, with the signal names, which are otherwise in the side panel. */
 async function renderPng(
   built: { plot: uPlot }[],
-  { series }: Props,
+  series: SeriesInfo[],
+  names: ReadonlyMap<number, string>,
   theme: Theme
 ): Promise<Uint8Array | null> {
   const ink = CHART_INK[theme]
@@ -285,7 +280,7 @@ async function renderPng(
   let x = pad
   let row = 0
   for (const s of series) {
-    const w = ctx.measureText(s.name).width + 44 * scale
+    const w = ctx.measureText(names.get(s.id) ?? '').width + 44 * scale
     if (x + w > width - pad && x > pad) {
       x = pad
       row++
@@ -312,7 +307,7 @@ async function renderPng(
     ctx.lineTo(k.x + 20 * scale, y)
     ctx.stroke()
     ctx.fillStyle = ink.ink
-    ctx.fillText(k.s.name, k.x + 28 * scale, y)
+    ctx.fillText(names.get(k.s.id) ?? '', k.x + 28 * scale, y)
   }
   let top = legend
   for (const c of canvases) {

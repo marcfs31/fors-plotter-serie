@@ -2,9 +2,11 @@ import { CircleAlert, FileChartLine, LoaderCircle, Pause, Unplug } from 'lucide-
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Engine } from '../../core/engine'
 import { toCsv } from '../../core/recording'
-import type { SourceConfig, Status } from '../../shared/api'
+import type { AppError, SourceConfig, Status } from '../../shared/api'
+import { describeError, isLanguage, type Language, pickLanguage } from '../../shared/i18n'
 import lockup from '../assets/fors_lockup_white.svg'
 import { ChartArea, type ChartHandle } from './ChartArea'
+import { textsFor, TextsContext, useTexts } from './i18n'
 import { Monitor } from './Monitor'
 import { useSetting } from './settings'
 import { SignalGrid } from './SignalGrid'
@@ -27,6 +29,22 @@ interface Toast {
 }
 
 export function App() {
+  const [stored, setLanguage] = useSetting<Language>('language', pickLanguage(navigator.languages))
+  const language = isLanguage(stored) ? stored : 'en'
+  const texts = useMemo(() => textsFor(language), [language])
+  useEffect(() => {
+    document.documentElement.lang = language
+    void window.fors.setLanguage(language)
+  }, [language])
+  return (
+    <TextsContext value={texts}>
+      <Plotter onLanguage={setLanguage} />
+    </TextsContext>
+  )
+}
+
+function Plotter({ onLanguage }: { onLanguage(language: Language): void }) {
+  const { t, format } = useTexts()
   const [engine] = useState(() => new Engine())
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const [status, setStatus] = useState<Status>({ state: 'idle' })
@@ -82,10 +100,10 @@ export function App() {
 
   useEffect(() => {
     const name =
-      source?.type === 'serial' ? source.path : source?.type === 'tcp' ? `${source.host}:${source.port}` : source && 'Demo'
-    const suffix = status.state === 'connected' ? '' : ' (disconnected)'
+      source?.type === 'serial' ? source.path : source?.type === 'tcp' ? `${source.host}:${source.port}` : source && t.demo
+    const suffix = status.state === 'connected' ? '' : ` (${t.disconnectedTitle})`
     document.title = name ? `${name}${suffix} · Fors Plotter Serie` : 'Fors Plotter Serie'
-  }, [source, status.state])
+  }, [source, status.state, t])
 
   useEffect(() => {
     if (!toast) return
@@ -100,10 +118,10 @@ export function App() {
   }, [engine])
 
   const clear = useCallback(() => {
-    if (engine.clear()) setToast({ text: 'Data cleared.', undo: undoClear })
+    if (engine.clear()) setToast({ text: t.cleared, undo: undoClear })
     setCursor(null)
     redraw()
-  }, [engine, undoClear])
+  }, [engine, undoClear, t])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -119,7 +137,7 @@ export function App() {
   }, [engine])
 
   const connect = (config: SourceConfig): void => {
-    if (engine.prepare(config)) setToast({ text: 'New source, new recording.', undo: undoClear })
+    if (engine.prepare(config)) setToast({ text: t.newRecording, undo: undoClear })
     setSource(config)
     void window.fors.connect(config)
   }
@@ -128,21 +146,21 @@ export function App() {
     const file = await window.fors.openRecording()
     if (!file) return
     if ('error' in file) {
-      setToast({ text: file.error })
+      setToast({ text: describeError(t, file.error) })
       return
     }
     await window.fors.disconnect()
     const hadData = engine.store.length > 0
     if (!engine.load(file.name, file.text)) {
-      setToast({ text: `${file.name} has no values to plot. Choose a CSV file or a saved serial log.` })
+      setToast({ text: t.noValues(file.name) })
       return
     }
-    if (hadData) setToast({ text: `${file.name} opened.`, undo: undoClear })
+    if (hadData) setToast({ text: t.opened(file.name), undo: undoClear })
     redraw()
   }
 
-  const report = (result: { name: string } | { error: string } | null): void => {
-    if (result) setToast({ text: 'error' in result ? result.error : `Saved as ${result.name}.` })
+  const report = (result: { name: string } | { error: AppError } | null): void => {
+    if (result) setToast({ text: 'error' in result ? describeError(t, result.error) : t.saved(result.name) })
   }
   const stamp = (): string => {
     const d = new Date()
@@ -156,7 +174,7 @@ export function App() {
 
   const send = async (text: string, ending: string): Promise<void> => {
     const error = await window.fors.send(text + ending)
-    if (error) setToast({ text: error })
+    if (error) setToast({ text: describeError(t, error) })
     else engine.log('sent', text)
     redraw()
   }
@@ -186,17 +204,17 @@ export function App() {
         {connected && source?.type === 'serial' && (
           <button
             type="button"
-            title="Let another program use the port. You can take it back at any time."
+            title={t.freePortHint}
             onClick={() => void window.fors.release()}
           >
-            Free port
+            {t.freePort}
           </button>
         )}
         <span className="spacer" />
-        <div className="rate" title="Lines received per second">
+        <div className="rate" title={t.rateHint}>
           <SignalGrid rate={connected ? engine.rate() : 0} />
           <span className="figure" data-testid="rate">
-            {connected ? `${engine.rate()} lines/s` : 'Not connected'}
+            {connected ? t.rate(format.count(engine.rate())) : t.notConnected}
           </span>
         </div>
       </header>
@@ -219,6 +237,7 @@ export function App() {
         onYText={setYText}
         onMonitor={setMonitorOpen}
         onTheme={setThemeChoice}
+        onLanguage={onLanguage}
         onView={() => {
           setCursor(null)
           redraw()
@@ -257,22 +276,22 @@ export function App() {
             )}
             <footer className="figure" data-testid="summary">
               {engine.recordingName && <span>{engine.recordingName}</span>}
-              <span>{engine.store.received.toLocaleString('en')} samples</span>
-              {engine.store.dropped > 0 && <span>showing the latest {engine.store.length.toLocaleString('en')}</span>}
-              {engine.frozen && <span>{connected ? 'Paused, still recording' : 'Zoomed'}</span>}
-              {hasData && <span className="tip">Drag to zoom · Scroll to zoom · Shift-scroll to move · Double-click to reset</span>}
+              <span>{t.sampleCount(format.count(engine.store.received))}</span>
+              {engine.store.dropped > 0 && <span>{t.showingLatest(format.count(engine.store.length))}</span>}
+              {engine.frozen && <span>{connected ? t.pausedRecording : t.zoomed}</span>}
+              {hasData && <span className="tip">{t.tips}</span>}
             </footer>
           </div>
           {monitorOpen && (
             <>
-              <Splitter label="monitor" axis="y" size={monitorHeight} min={96} max={480} onResize={setMonitorHeight} />
+              <Splitter label={t.resizeMonitor} axis="y" size={monitorHeight} min={96} max={480} onResize={setMonitorHeight} />
               <div className="dock" style={{ height: monitorHeight }}>
                 <Monitor lines={engine.monitor} connected={connected} onSend={(t, e) => void send(t, e)} />
               </div>
             </>
           )}
         </div>
-        <Splitter label="signal list" axis="x" size={sideWidth} min={200} max={480} onResize={setSideWidth} />
+        <Splitter label={t.resizeSignals} axis="x" size={sideWidth} min={200} max={480} onResize={setSideWidth} />
         <div className="side" style={{ width: sideWidth }}>
           <SignalList
             engine={engine}
@@ -294,7 +313,7 @@ export function App() {
             {toast.text}
             {toast.undo && (
               <button type="button" onClick={toast.undo}>
-                Undo
+                {t.undo}
               </button>
             )}
           </div>
@@ -305,35 +324,36 @@ export function App() {
 }
 
 function Notice({ status }: { status: Status }) {
+  const { t } = useTexts()
   switch (status.state) {
     case 'error':
       return (
         <div className="notice fail" role="alert">
           <CircleAlert aria-hidden />
-          <strong>Not connected.</strong> {status.message}
+          <strong>{t.errorTitle}</strong> {describeError(t, status.error)}
         </div>
       )
     case 'waiting':
       return (
         <div className="notice warn" role="status">
           <Pause aria-hidden />
-          <strong>{status.program} is using the port.</strong> Plotting starts again by itself when it’s done.
+          <strong>{t.waitingTitle(status.program)}</strong> {t.waitingText}
         </div>
       )
     case 'reconnecting':
       return (
         <div className="notice warn" role="status">
           <LoaderCircle aria-hidden className="spin" />
-          <strong>The board went away.</strong> Reconnecting as soon as it’s back.
+          <strong>{t.lostTitle}</strong> {t.lostText}
         </div>
       )
     case 'released':
       return (
         <div className="notice warn" role="status">
           <Unplug aria-hidden />
-          <strong>Port free.</strong> Upload your sketch, then take the port back.
+          <strong>{t.freedTitle}</strong> {t.freedText}
           <button type="button" onClick={() => void window.fors.resume()}>
-            Reconnect
+            {t.reconnect}
           </button>
         </div>
       )
@@ -351,15 +371,16 @@ interface EmptyProps {
 }
 
 function Empty({ allHidden, connected, quiet, heard, onDemo }: EmptyProps) {
+  const { t } = useTexts()
   const [title, text] = allHidden
-    ? ['All signals are hidden', 'Choose a signal in the list to show it.']
+    ? [t.allHiddenTitle, t.allHiddenText]
     : !connected
-      ? ['Connect a board to start plotting', 'Any sketch that prints numbers with Serial.println() works as it is.']
+      ? [t.emptyTitle, t.emptyText]
       : !quiet
-        ? ['Listening…', 'The chart starts with the first number.']
+        ? [t.listeningTitle, t.listeningText]
         : heard
-          ? ['Text is arriving, but no numbers', 'If the monitor shows odd characters, choose the same speed as Serial.begin() in your sketch.']
-          : ['Nothing has arrived yet', 'Check that the sketch prints with Serial.println(), and that the speed matches Serial.begin().']
+          ? [t.noNumbersTitle, t.noNumbersText]
+          : [t.nothingTitle, t.nothingText]
   return (
     <div className="empty">
       <FileChartLine aria-hidden />
@@ -367,7 +388,7 @@ function Empty({ allHidden, connected, quiet, heard, onDemo }: EmptyProps) {
       <p>{text}</p>
       {!connected && !allHidden && (
         <button type="button" onClick={onDemo}>
-          Try the demo
+          {t.tryDemo}
         </button>
       )}
     </div>

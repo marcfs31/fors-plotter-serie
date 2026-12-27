@@ -1,5 +1,4 @@
 interface Props {
-  /** What the pane beside it is called. */
   label: string
   axis: 'x' | 'y'
   /** Size of the pane after the splitter, in pixels. */
@@ -17,7 +16,7 @@ export function Splitter({ label, axis, size, min, max, onResize }: Props) {
       className={`splitter ${axis}`}
       role="separator"
       tabIndex={0}
-      aria-label={`Resize ${label}`}
+      aria-label={label}
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
       aria-valuenow={size}
       aria-valuemin={min}

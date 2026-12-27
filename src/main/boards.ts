@@ -1,4 +1,4 @@
-import type { PortEntry } from '../shared/api'
+import type { PortEntry, PortName } from '../shared/api'
 
 export interface RawPort {
   path: string
@@ -23,25 +23,25 @@ const PRODUCTS: Record<string, string> = {
   '16c0:0483': 'Teensy'
 }
 
-const VENDORS: Record<string, string> = {
-  '2341': 'Arduino board',
-  '2a03': 'Arduino board',
-  '303a': 'Espressif board',
-  '239a': 'Adafruit board',
-  '2e8a': 'Raspberry Pi Pico',
-  '1a86': 'USB serial adapter (CH340)',
-  '10c4': 'USB serial adapter (CP210x)',
-  '0403': 'USB serial adapter (FTDI)',
-  '067b': 'USB serial adapter (Prolific)'
+const VENDORS: Record<string, PortName> = {
+  '2341': { kind: 'board', text: 'Arduino' },
+  '2a03': { kind: 'board', text: 'Arduino' },
+  '303a': { kind: 'board', text: 'Espressif' },
+  '239a': { kind: 'board', text: 'Adafruit' },
+  '2e8a': { kind: 'product', text: 'Raspberry Pi Pico' },
+  '1a86': { kind: 'adapter', text: 'CH340' },
+  '10c4': { kind: 'adapter', text: 'CP210x' },
+  '0403': { kind: 'adapter', text: 'FTDI' },
+  '067b': { kind: 'adapter', text: 'Prolific' }
 }
 
 export function describePort(port: RawPort): PortEntry {
   const vid = port.vendorId?.toLowerCase().padStart(4, '0')
   const pid = port.productId?.toLowerCase().padStart(4, '0')
-  const known = vid ? (PRODUCTS[`${vid}:${pid}`] ?? VENDORS[vid]) : undefined
+  const product = PRODUCTS[`${vid}:${pid}`] ?? (vid && !VENDORS[vid] ? port.manufacturer : undefined)
   return {
     path: devicePath(port.path),
-    name: known ?? (vid ? (port.manufacturer ?? null) : null),
+    name: product ? { kind: 'product', text: product } : ((vid && VENDORS[vid]) || null),
     likely: vid !== undefined
   }
 }

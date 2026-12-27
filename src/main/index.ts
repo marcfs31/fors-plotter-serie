@@ -1,7 +1,8 @@
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
 import { isSourceConfig } from '../shared/api'
+import { isLanguage, type Language, MESSAGES, pickLanguage } from '../shared/i18n'
 import { findPortUser } from './portUsers'
 import { Session } from './session'
 import { createOpener, listPorts } from './sources'
@@ -9,6 +10,7 @@ import { createOpener, listPorts } from './sources'
 const MAX_RECORDING_BYTES = 200 * 1024 * 1024
 
 let window: BrowserWindow | null = null
+let language: Language = 'en'
 
 const emit = (channel: string, payload: unknown): void => {
   if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
@@ -56,15 +58,55 @@ function createWindow(): void {
 
 function buildMenu(): void {
   const mac = process.platform === 'darwin'
+  const t = MESSAGES[language].menu
+  const line = { type: 'separator' } as const
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(mac ? [{ role: 'appMenu' as const }] : []),
-      { role: 'fileMenu' },
-      { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
+      ...(mac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { role: 'about', label: t.about },
+                line,
+                { role: 'services', label: t.services },
+                line,
+                { role: 'hide', label: t.hide },
+                { role: 'hideOthers', label: t.hideOthers },
+                { role: 'unhide', label: t.unhide },
+                line,
+                { role: 'quit', label: t.quit }
+              ]
+            } satisfies MenuItemConstructorOptions
+          ]
+        : []),
+      { label: t.file, submenu: [mac ? { role: 'close', label: t.close } : { role: 'quit', label: t.quit }] },
+      {
+        label: t.edit,
+        submenu: [
+          { role: 'undo', label: t.undo },
+          { role: 'redo', label: t.redo },
+          line,
+          { role: 'cut', label: t.cut },
+          { role: 'copy', label: t.copy },
+          { role: 'paste', label: t.paste },
+          { role: 'selectAll', label: t.selectAll }
+        ]
+      },
+      {
+        label: t.view,
+        submenu: [
+          { role: 'resetZoom', label: t.resetZoom },
+          { role: 'zoomIn', label: t.zoomIn },
+          { role: 'zoomOut', label: t.zoomOut },
+          line,
+          { role: 'togglefullscreen', label: t.fullScreen }
+        ]
+      },
+      { role: 'window', label: t.window, submenu: [{ role: 'minimize', label: t.minimize }] },
       {
         role: 'help',
+        label: t.help,
         submenu: [{ label: 'forscorp.es', click: () => void shell.openExternal('https://forscorp.es') }]
       }
     ])
@@ -79,6 +121,11 @@ ipcMain.handle('connect', (_e, config: unknown) => {
 ipcMain.handle('disconnect', () => session.disconnect())
 ipcMain.handle('release', () => session.release())
 ipcMain.handle('resume', () => session.resume())
+ipcMain.handle('setLanguage', (_e, choice: unknown) => {
+  if (!isLanguage(choice) || choice === language) return
+  language = choice
+  buildMenu()
+})
 ipcMain.handle('send', (_e, text: unknown) => session.send(String(text)))
 
 ipcMain.handle('openRecording', async () => {
@@ -86,17 +133,17 @@ ipcMain.handle('openRecording', async () => {
   const { filePaths } = await dialog.showOpenDialog(window, {
     properties: ['openFile'],
     filters: [
-      { name: 'Recordings and logs', extensions: ['csv', 'txt', 'log'] },
-      { name: 'All files', extensions: ['*'] }
+      { name: MESSAGES[language].recordings, extensions: ['csv', 'txt', 'log'] },
+      { name: MESSAGES[language].allFiles, extensions: ['*'] }
     ]
   })
   const path = filePaths[0]
   if (!path) return null
   try {
-    if ((await stat(path)).size > MAX_RECORDING_BYTES) return { error: 'This file is larger than 200 MB.' }
+    if ((await stat(path)).size > MAX_RECORDING_BYTES) return { error: { code: 'tooLarge' } }
     return { name: basename(path), text: await readFile(path, 'utf8') }
   } catch (e) {
-    return { error: `The file couldn’t be read: ${(e as Error).message}` }
+    return { error: { code: 'read', detail: (e as Error).message } }
   }
 })
 
@@ -111,11 +158,12 @@ ipcMain.handle('saveFile', async (_e, name: unknown, data: unknown) => {
     await writeFile(filePath, data)
     return { name: basename(filePath) }
   } catch (e) {
-    return { error: `The file couldn’t be saved: ${(e as Error).message}` }
+    return { error: { code: 'save', detail: (e as Error).message } }
   }
 })
 
 void app.whenReady().then(() => {
+  language = pickLanguage(app.getPreferredSystemLanguages())
   buildMenu()
   createWindow()
   app.on('activate', () => {

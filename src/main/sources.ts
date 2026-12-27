@@ -1,6 +1,6 @@
 import { connect as connectTcp } from 'node:net'
 import { SerialPort } from 'serialport'
-import type { SourceConfig } from '../shared/api'
+import type { AppError, SourceConfig } from '../shared/api'
 import { describePorts, devicePath, type RawPort } from './boards'
 import { demoLine } from './demo'
 
@@ -135,31 +135,23 @@ export function createOpener(): Opener {
   }
 }
 
-/** Says what happened and what to do next. */
-export function explain(error: unknown, config: SourceConfig): string {
+export function explain(error: unknown, config: SourceConfig): AppError {
   const e = error as { message?: string; code?: string }
   const text = `${e.code ?? ''} ${e.message ?? ''}`
+  const detail = e.message ?? '?'
   if (config.type === 'serial') {
-    if (/busy|cannot lock|access denied/i.test(text)) {
-      return 'Another program is using this port. Close the Serial Monitor or Plotter in the Arduino IDE, then connect again.'
-    }
-    if (/permission denied/i.test(text)) {
-      return 'This account can’t open the port. On Linux, add it to the dialout group and sign in again.'
-    }
-    if (/no such file|file not found|ENOENT|cannot find/i.test(text)) {
-      return `${config.path} isn’t connected. Check the USB cable, then refresh the port list.`
-    }
-    if (/baud|invalid argument/i.test(text)) {
-      return `This port doesn’t support ${config.baudRate} baud. Choose another speed.`
-    }
-    return `The port couldn’t be opened: ${e.message ?? 'unknown error'}`
+    if (/busy|cannot lock|access denied/i.test(text)) return { code: 'busy' }
+    if (/permission denied/i.test(text)) return { code: 'permission' }
+    if (/no such file|file not found|ENOENT|cannot find/i.test(text)) return { code: 'missing', detail: config.path }
+    if (/baud|invalid argument/i.test(text)) return { code: 'speed', detail: String(config.baudRate) }
+    return { code: 'open', detail }
   }
   if (config.type === 'tcp') {
     const target = `${config.host}:${config.port}`
-    if (/ENOTFOUND|EAI_AGAIN/.test(text)) return `No device named ${config.host} was found on the network.`
-    if (/ECONNREFUSED/.test(text)) return `${config.host} is on the network, but nothing is listening on port ${config.port}.`
-    if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(text)) return `${target} didn’t answer. Check that the board is on the same network.`
-    return `${target} couldn’t be reached: ${e.message ?? 'unknown error'}`
+    if (/ENOTFOUND|EAI_AGAIN/.test(text)) return { code: 'hostNotFound', detail: config.host }
+    if (/ECONNREFUSED/.test(text)) return { code: 'refused', detail: target }
+    if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(text)) return { code: 'noAnswer', detail: target }
+    return { code: 'unreachable', detail }
   }
-  return e.message ?? 'Unknown error'
+  return { code: 'unknown', detail }
 }
