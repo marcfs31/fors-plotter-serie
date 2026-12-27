@@ -12,9 +12,9 @@ const home = process.env['ARDUINO_IDE_HOME'] ?? mkdtempSync(join(tmpdir(), 'fors
 let app: ElectronApplication
 
 async function start(): Promise<Page> {
-  // Windows programs expect these to exist.
+  // Windows programs expect these to exist. Without Documents, the IDE restarts arduino-cli until memory runs out.
   const [roaming, local] = ['Roaming', 'Local'].map((name) => join(home, 'AppData', name)) as [string, string]
-  for (const folder of [roaming, local]) mkdirSync(folder, { recursive: true })
+  for (const folder of [roaming, local, join(home, 'Documents')]) mkdirSync(folder, { recursive: true })
   app = await _electron.launch({
     executablePath: process.env['ARDUINO_IDE']!,
     args: ['--disable-gpu', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
