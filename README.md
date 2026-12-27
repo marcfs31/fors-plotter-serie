@@ -2,7 +2,30 @@
 
 Plots live numbers from an Arduino or any other board that prints to a serial port. It reads the same output as the Arduino IDE's Serial Plotter, so sketches work as they are.
 
-## Start
+## Install
+
+Download the file for your computer from [Releases](https://github.com/marcfs31/fors-plotter-serie/releases/latest):
+
+| Computer | File |
+| --- | --- |
+| Mac with Apple silicon | `mac-arm64.dmg` |
+| Mac with Intel | `mac-x64.dmg` |
+| Windows | `win-x64.exe` |
+| Linux | `linux-x86_64.AppImage` |
+
+The app is not signed with a paid developer certificate, so the first start shows a warning. On macOS, try to open it once, then go to System Settings, Privacy & Security, and press **Open Anyway**. On Windows, press **More info** and then **Run anyway**.
+
+## Use
+
+Choose the port, set the speed to match `Serial.begin()`, and press **Connect**. Without a board, press **Try the demo**.
+
+To plot more boards, choose the next port and press **Add source**. Signals then show which source they come from.
+
+**Add calculated signal**, under the signal list, plots a moving average, a moving median, the change per second, a scaled value, or two signals added, subtracted, multiplied or divided. A calculated signal can use another one.
+
+The app is in English, Spanish and Catalan. Change it at the end of the toolbar.
+
+## Build it
 
 Needs [Node.js](https://nodejs.org) 22.12 or later.
 
@@ -12,8 +35,6 @@ npx install-electron
 npm run dev     # run it
 npm run dist    # build the app for this computer, into dist/
 ```
-
-Choose the port, set the speed to match `Serial.begin()`, and press **Connect**. Without a board, press **Try the demo**.
 
 ## Compared with the Arduino Serial Plotter
 
@@ -34,6 +55,8 @@ Choose the port, set the speed to match `Serial.begin()`, and press **Connect**.
 | One panel per signal | No | Yes |
 | Minimum, mean, maximum | No | Yes |
 | Save CSV and image, reopen recordings | No | Yes |
+| Several boards at once | No | Yes |
+| Calculated signals | No | Yes |
 | Network source | No | Yes |
 | Reconnects by itself | No | Yes |
 
@@ -74,4 +97,8 @@ npm run test:e2e   # the real app against pretend boards; on Linux without a scr
 - `src/main`: serial port, network, files.
 - `src/renderer`: the window.
 
-Logos and colours follow the Fors Corp design system. The bundled fonts, Archivo and JetBrains Mono, use the SIL Open Font License.
+To release, set the version in `package.json` and `CHANGELOG.md`, run `npm run notices`, and push an annotated tag such as `v0.2.0`. The release is published once every platform has built.
+
+## Licence
+
+Copyright © 2026 Marc Fors. All rights reserved. The source is published for reference only, see [LICENSE](LICENSE). Third-party software and fonts keep their own licences, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

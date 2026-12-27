@@ -1,9 +1,9 @@
 {
   "name": "fors-plotter-serie",
   "productName": "Fors Plotter Serie",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Live plotter for serial data from Arduino and other boards.",
-  "author": "Fors Corp",
+  "author": "Marc Fors",
   "license": "UNLICENSED",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
+    "notices": "node scripts/notices.mjs",
     "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
