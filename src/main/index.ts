@@ -1,0 +1,128 @@
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { isSourceConfig } from '../shared/api'
+import { findPortUser } from './portUsers'
+import { Session } from './session'
+import { createOpener, listPorts } from './sources'
+
+const MAX_RECORDING_BYTES = 200 * 1024 * 1024
+
+let window: BrowserWindow | null = null
+
+const emit = (channel: string, payload: unknown): void => {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
+}
+
+const session = new Session(
+  createOpener(),
+  {
+    onStatus: (s) => emit('status', s),
+    onData: (c) => emit('data', c)
+  },
+  findPortUser
+)
+
+function createWindow(): void {
+  window = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 880,
+    minHeight: 560,
+    show: false,
+    title: 'Fors Plotter Serie',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#10131C' : '#F7F8FB',
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      // Keep drawing and recording while another window is in front.
+      backgroundThrottling: false
+    }
+  })
+  window.once('ready-to-show', () => window?.show())
+  window.on('closed', () => {
+    window = null
+    void session.disconnect()
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (e) => e.preventDefault())
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) void window.loadURL(devUrl)
+  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+}
+
+function buildMenu(): void {
+  const mac = process.platform === 'darwin'
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(mac ? [{ role: 'appMenu' as const }] : []),
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+      {
+        role: 'help',
+        submenu: [{ label: 'forscorp.es', click: () => void shell.openExternal('https://forscorp.es') }]
+      }
+    ])
+  )
+}
+
+ipcMain.handle('listPorts', () => listPorts())
+ipcMain.handle('connect', (_e, config: unknown) => {
+  if (!isSourceConfig(config)) throw new Error('Invalid source')
+  return session.connect(config)
+})
+ipcMain.handle('disconnect', () => session.disconnect())
+ipcMain.handle('release', () => session.release())
+ipcMain.handle('resume', () => session.resume())
+ipcMain.handle('send', (_e, text: unknown) => session.send(String(text)))
+
+ipcMain.handle('openRecording', async () => {
+  if (!window) return null
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    properties: ['openFile'],
+    filters: [
+      { name: 'Recordings and logs', extensions: ['csv', 'txt', 'log'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  })
+  const path = filePaths[0]
+  if (!path) return null
+  try {
+    if ((await stat(path)).size > MAX_RECORDING_BYTES) return { error: 'This file is larger than 200 MB.' }
+    return { name: basename(path), text: await readFile(path, 'utf8') }
+  } catch (e) {
+    return { error: `The file couldn’t be read: ${(e as Error).message}` }
+  }
+})
+
+ipcMain.handle('saveFile', async (_e, name: unknown, data: unknown) => {
+  if (!window || typeof name !== 'string') return null
+  if (typeof data !== 'string' && !(data instanceof Uint8Array)) return null
+  const { filePath } = await dialog.showSaveDialog(window, {
+    defaultPath: join(app.getPath('documents'), basename(name))
+  })
+  if (!filePath) return null
+  try {
+    await writeFile(filePath, data)
+    return { name: basename(filePath) }
+  } catch (e) {
+    return { error: `The file couldn’t be saved: ${(e as Error).message}` }
+  }
+})
+
+void app.whenReady().then(() => {
+  buildMenu()
+  createWindow()
+  app.on('activate', () => {
+    if (!window) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

@@ -1,0 +1,22 @@
+appId: es.forscorp.plotterserie
+productName: Fors Plotter Serie
+copyright: Copyright © 2026 Fors Corp
+files:
+  - out/**
+  - package.json
+  # Only the serial library is needed at run time, without its sources.
+  - '!node_modules/@serialport/bindings-cpp/{src,build,test}/**'
+# The serial library ships ready-made binaries for every platform.
+npmRebuild: false
+artifactName: Fors-Plotter-Serie-${version}-${os}-${arch}.${ext}
+mac:
+  category: public.app-category.developer-tools
+  target: [dmg, zip]
+  # Signed only for this computer. Set a Developer ID here to distribute it.
+  identity: '-'
+  hardenedRuntime: false
+win:
+  target: nsis
+linux:
+  target: AppImage
+  category: Development
